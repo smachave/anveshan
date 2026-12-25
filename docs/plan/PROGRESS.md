@@ -2,9 +2,9 @@
 
 ## Current status
 
-- **Phase:** Phase 2 — Ingestion and Initial Map (complete)
+- **Phase:** Phase 3 — Branch Expansion and Follow-ups (complete)
 - **Plan files written:** 2026-12-25
-- **Next step:** Start Phase 3 in a fresh session. Read `00-overview.md`, `PROGRESS.md`, `04-phase-3-expansion-followups.md`, and `phase-0-findings.md`.
+- **Next step:** Start Phase 4 in a fresh session. Read `00-overview.md`, `PROGRESS.md`, and `05-phase-4-tutor-voice.md`.
 
 ## Completed
 
@@ -57,6 +57,17 @@
 - Live E2E (real Sarvam + Neon dev + worker): document, web-only, and hybrid all reached `ready`; document total 30.15s (builder 8.28s, 5 nodes, 4 branches, 25 sources), web total 22.07s (builder 11.99s, 7 nodes, 6 branches, 112 sources), hybrid total 38.01s (builder 20.68s, 6 nodes, 5 branches, 102 sources, both document and web sources/origins). All maps max depth 1 (no grandchildren), branches had title/hook/suggested questions, reload returned the same map, and cleanup returned 204 for all three workspaces.
 - Live citation/API findings: `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` for both TXT and PDF files (with and without `agent_id`), so `parsed_outline` stayed null and the builder used the KB alone; document-mode `data-output.data.citations` were `kb-tree` entries with label `content.md` and path `<filename>/content.md` (normalized to the uploaded filename); web citations arrived in `data-citations`; hybrid had both KB and web citations; `turns.get().output_citations` remained null for web/hybrid.
 
+### Phase 3 — Branch Expansion and Follow-ups
+
+- Backend: `POST /api/workspaces/{id}/expand` (`{node_id, question?}`) validates ownership/node/status, returns `202 {job_id}`, `404` for unknown nodes, `400` when not `ready`, and `409` with the active job ID when a job is running (also handles the enqueue race via `IntegrityError`). Enqueues `expand_node` with `max_attempts=2` (retry once).
+- `app/services/expansion.py`: `validate_expand_patch` enforces `action="expand"`, matching `target_node_id`, `root=null`, non-empty explanation, max 5 key points, max 5 children, drops empty/duplicate/parent/existing-child titles, forces children empty at depth 5 or zero budget, truncates to remaining budget (80-node cap). `build_expand_prompt` includes workspace/mode/language, target title/hook/ID, ancestor path, existing child titles, question, depth, and remaining budget. `expand_node` creates a fresh builder session, runs the structured turn, validates, and persists atomically: updates target explanation/key points/suggested questions/`explored_at`, inserts children with `depth+1` and `created_by_job_id`, attaches deduped verified sources (per-child refs matched when reliable, otherwise all turn citations), creates `expand_node` map event, user message when a question was asked, assistant guide message, and increments `graph_version`. Idempotent on retry via `job.result` and `created_by_job_id` checks.
+- Expand failures are non-fatal: the job retries once, then fails while the workspace stays `ready`; a workspace notice is added and the map is untouched. Snapshot now includes `last_job` so the UI can show the failed expansion and retry it. `StructuredTurnResult` now captures `usage`.
+- Worker registers `expand_node`; `execute_job` treats `expand_node` failures as non-fatal (`NON_FATAL_JOB_TYPES`).
+- Frontend: full `GuidePanel` with Markdown explanation rendering (`MarkdownText`), key points, sources, clickable suggested-question chips that prefill the follow-up input, “Explore this branch” button, “Go deeper” state, “Deepest level reached” notice at depth 5, follow-up form calling `/expand`, progress indicator (“Researching this branch…”), disabled controls while a job is active, and error/retry UI. `MindMapNode` has an enabled Explore button, spinner while expanding, and new-node highlight animation. `MindMapCanvas` fits the view to the target node and new children after expansion. `WorkspacePage` polls while `active_job` exists, keeps the target selected, highlights new nodes for 4s, and handles 409/API errors.
+- Tests: 66 backend tests pass (18 new expansion tests covering validation, endpoint 202/404/400/409, atomic persistence, failure/retry, idempotency, source dedupe, depth 5, and 80-node budget); 19 frontend tests pass (7 new covering explored panel, follow-up + progress + new node highlight, error/retry, suggested-question prefill, Explore buttons, depth 5); `npm run build` passes.
+- Live E2E (real Sarvam + Neon dev): document workspace initial map 27.59s (5 nodes, 4 branches, 20 sources). Explore branch: 14.13s total (builder 11.02s), 4 children, 7 citations, usage input 43,997 / cached 41,216 / output 1,579 / web 0. Follow-up on a leaf child: 13.43s total (builder 10.96s), 4 children, 5 key points, 3 citations, usage input 28,602 / cached 26,496 / output 1,138 / web 0. Second expand while active returned `409` with the active job ID. All created Sarvam sessions/agents/KB and DB rows were cleaned up.
+- Live findings: the builder did not return 0 children for a simple one-sentence follow-up (it added 4 sub-topics), so “0 children when no new sub-topic” is not reliably respected; document citations dedupe by `(kind, url/title, quote)` collapses multiple page citations with no quote into one source per node; per-child source refs matched reliably in the live run (each child got 1 document source) while the target kept its existing sources; `knowledge_bases.files.markdown` still returns `404 CHAT_NOT_FOUND`.
+
 ## Locked decisions
 
 | Decision | Value |
@@ -85,6 +96,11 @@
 | Retry | `POST /api/workspaces/{id}/retry` re-enqueues `bootstrap_workspace` for `error`/`provisioned` workspaces |
 | Parsed outline shape | `documents.parsed_outline = {text, char_count, truncated}` |
 | Test DB | Isolated `anveshan_test` schema on Neon `dev`, created/dropped per pytest session |
+| Expand job retries | `max_attempts=2` (retry once); failures are non-fatal and leave the workspace `ready` |
+| Expand failure visibility | Snapshot includes `last_job`; failed `expand_node` jobs add a workspace notice and show error/retry in the guide panel |
+| Expand source dedupe | Per node by `(kind, url/title, quote)`; per-child `source_refs` matched when reliable, otherwise all turn citations |
+| Expand idempotency | Check `job.result` and children with `created_by_job_id == job.id` before inserting |
+| Markdown rendering | Lightweight `MarkdownText` component (no new dependency) |
 
 ## Open questions / risks
 
@@ -93,8 +109,10 @@
 - `turns.get().output_citations` is not populated for non-structured tutor/web/hybrid turns; collect citations from `data-citations` events and `data-output.data.citations`.
 - Are Vercel Daemons available on the account/plan? If not, use Vercel Queues push mode or synchronous generation.
 - Vercel Services and Daemons are beta; verify exact config in Phase 5.
-- Worker currently handles `bootstrap_workspace`; Phase 3 adds `expand_node`, Phase 4 adds `add_document`/`recap`.
-- Workspace page polling stops on `ready`, `error`, or legacy `provisioned`; `ready` is the terminal success state.
+- Worker currently handles `bootstrap_workspace` and `expand_node`; Phase 4 adds `add_document`/`recap`.
+- Workspace page polls while workspace status is `queued`/`provisioning`/`ingesting`/`building_map` or an `active_job` exists; `ready` is the terminal success state.
+- Builder tends to add children even for simple follow-up questions; the “0 children when no new sub-topic” instruction is not reliably followed (live follow-up added 4 children). Consider stronger prompt wording or a server-side heuristic in a later phase.
+- Document citation dedupe by `(kind, url/title, quote)` collapses multiple page citations with no quote into one source per node; revisit if per-page source granularity is needed.
 - Sarvam `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` live for TXT and PDF (with/without `agent_id`); outline fetch logs a warning and continues with the KB alone. Revisit if Sarvam enables/fixes the parsed-markdown endpoint.
 - Document-mode structured citations arrive as `kb-tree` with generic label `content.md`; normalization maps them to the uploaded document filename. Watch citation shapes during Phase 3 expansion.
 - Voice wrapper methods (`transcribe`, `speak`) are implemented in `services/sarvam.py`; voice HTTP endpoints arrive in Phase 4.
@@ -107,7 +125,7 @@
 | 0 | `01-phase-0-sarvam-spike.md` | Complete |
 | 1 | `02-phase-1-foundation.md` | Complete |
 | 2 | `03-phase-2-ingestion-initial-map.md` | Complete |
-| 3 | `04-phase-3-expansion-followups.md` | Not started |
+| 3 | `04-phase-3-expansion-followups.md` | Complete |
 | 4 | `05-phase-4-tutor-voice.md` | Not started |
 | 5 | `06-phase-5-polish-deploy.md` | Not started |
 
@@ -167,6 +185,16 @@
 - Known issue: `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` live for TXT/PDF, so `parsed_outline` stayed null and the builder used the KB alone. Document `kb-tree` citations use label `content.md`; normalization now uses the matched uploaded filename.
 - Files changed: `apps/api/app/models/node.py`, `apps/api/app/schemas/map.py`, `apps/api/app/schemas/workspace.py`, `apps/api/app/services/citations.py` (new), `apps/api/app/services/map_builder.py` (new), `apps/api/app/services/sarvam.py`, `apps/api/app/services/provisioning.py`, `apps/api/app/routers/workspaces.py`, `apps/api/alembic/versions/1e0e30688b33_add_suggested_questions_to_nodes.py` (new), `apps/api/tests/fakes.py`, `apps/api/tests/test_provisioning.py`, `apps/api/tests/test_sarvam_wrapper.py`, `apps/api/tests/test_map_builder.py` (new), `apps/web/package.json`, `apps/web/package-lock.json`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/MindMapNode.tsx` (new), `apps/web/src/components/MindMapCanvas.tsx` (new), `apps/web/src/components/WorkspaceHeader.tsx` (new), `apps/web/src/components/GuidePanel.tsx` (new), `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/LibraryPage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `apps/web/src/pages/LibraryPage.test.tsx`, `apps/web/src/test/setup.ts`, `README.md`, `docs/plan/PROGRESS.md`.
 - Next: Phase 3 — branch expansion and follow-ups.
+
+### 2026-12-25 — Phase 3 implementation
+
+- Implemented branch expansion end-to-end: `POST /api/workspaces/{id}/expand`, `expand_node` job handler, expand prompt, validation/dedupe/depth/budget enforcement, per-child source matching and source dedupe, atomic persistence, idempotent retries, non-fatal failure handling, and `last_job` in snapshots.
+- Frontend: full guide panel with Markdown explanation, key points, sources, clickable suggested questions, follow-up input, progress/error/retry states, depth-5 notice; node Explore button/spinner/new-node highlight; fit-to-target-and-children; polling while an expansion job is active.
+- Tests: 66 backend passed (18 new expansion tests); 19 frontend passed (7 new); `npm run build` passed.
+- Live E2E: explore branch 14.13s total (builder 11.02s, 4 children, 7 citations, input 43,997 / cached 41,216 / output 1,579); follow-up on leaf 13.43s total (builder 10.96s, 4 children, input 28,602 / cached 26,496 / output 1,138); 409 conflict verified; all Sarvam/DB resources cleaned up.
+- Known issues: builder added children on a simple follow-up instead of returning 0; document source dedupe collapses page citations without quotes; `knowledge_bases.files.markdown` still 404 `CHAT_NOT_FOUND`.
+- Files changed: `apps/api/app/schemas/workspace.py`, `apps/api/app/services/citations.py`, `apps/api/app/services/sarvam.py`, `apps/api/app/services/expansion.py` (new), `apps/api/app/services/jobs.py`, `apps/api/app/worker.py`, `apps/api/app/routers/workspaces.py`, `apps/api/tests/test_expansion.py` (new), `apps/api/tests/test_workspace_creation.py`, `apps/api/tests/test_auth_scoping.py`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/MarkdownText.tsx` (new), `apps/web/src/components/MindMapNode.tsx`, `apps/web/src/components/MindMapCanvas.tsx`, `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `apps/web/src/index.css`, `README.md`, `docs/plan/PROGRESS.md`.
+- Next: Phase 4 — tutor chat, add-document/session reset, voice.
 
 ## How to update this file
 

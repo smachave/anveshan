@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -8,6 +8,7 @@ import {
   ReactFlow,
   type Edge,
   type NodeTypes,
+  type ReactFlowInstance,
 } from '@xyflow/react'
 import dagre from 'dagre'
 import '@xyflow/react/dist/style.css'
@@ -20,19 +21,33 @@ const BRANCH_HEIGHT = 132
 
 const nodeTypes = { mindMapNode: MindMapNode } as NodeTypes
 
+export interface FocusRequest {
+  nodeIds: string[]
+  version: number
+}
+
 interface MindMapCanvasProps {
   nodes: NodeRecord[]
   sources: SourceRecord[]
   selectedNodeId: string | null
+  expandingNodeId?: string | null
+  newNodeIds?: string[]
+  actionsDisabled?: boolean
+  focusRequest?: FocusRequest | null
   onSelectNode: (nodeId: string) => void
   onClearSelection: () => void
+  onExplore?: (nodeId: string) => void
 }
 
 function layoutNodes(
   nodes: NodeRecord[],
   sourceCounts: Map<string, number>,
   selectedNodeId: string | null,
+  expandingNodeId: string | null,
+  newNodeIds: Set<string>,
+  actionsDisabled: boolean,
   onSelectNode: (nodeId: string) => void,
+  onExplore: (nodeId: string) => void,
 ): MindMapFlowNode[] {
   const graph = new dagre.graphlib.Graph()
   graph.setDefaultEdgeLabel(() => ({}))
@@ -72,7 +87,11 @@ function layoutNodes(
         node,
         sourceCount: sourceCounts.get(node.id) ?? 0,
         selected: node.id === selectedNodeId,
+        expanding: node.id === expandingNodeId,
+        isNew: newNodeIds.has(node.id),
+        actionsDisabled,
         onSelect: onSelectNode,
+        onExplore,
       },
       style: { width: NODE_WIDTH },
       draggable: false,
@@ -86,9 +105,17 @@ export default function MindMapCanvas({
   nodes,
   sources,
   selectedNodeId,
+  expandingNodeId = null,
+  newNodeIds = [],
+  actionsDisabled = false,
+  focusRequest = null,
   onSelectNode,
   onClearSelection,
+  onExplore = () => {},
 }: MindMapCanvasProps) {
+  const [flowInstance, setFlowInstance] =
+    useState<ReactFlowInstance<MindMapFlowNode, Edge> | null>(null)
+
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const source of sources) {
@@ -100,9 +127,30 @@ export default function MindMapCanvas({
     return counts
   }, [sources])
 
+  const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
+
   const flowNodes = useMemo(
-    () => layoutNodes(nodes, sourceCounts, selectedNodeId, onSelectNode),
-    [nodes, sourceCounts, selectedNodeId, onSelectNode],
+    () =>
+      layoutNodes(
+        nodes,
+        sourceCounts,
+        selectedNodeId,
+        expandingNodeId,
+        newNodeSet,
+        actionsDisabled,
+        onSelectNode,
+        onExplore,
+      ),
+    [
+      nodes,
+      sourceCounts,
+      selectedNodeId,
+      expandingNodeId,
+      newNodeSet,
+      actionsDisabled,
+      onSelectNode,
+      onExplore,
+    ],
   )
 
   const flowEdges = useMemo<Edge[]>(() => {
@@ -132,6 +180,29 @@ export default function MindMapCanvas({
       })
   }, [nodes, selectedNodeId])
 
+  useEffect(() => {
+    if (!flowInstance || !focusRequest) {
+      return
+    }
+    const existingIds = new Set(nodes.map((node) => node.id))
+    const targetIds = focusRequest.nodeIds.filter((id) => existingIds.has(id))
+    if (targetIds.length === 0) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        void flowInstance.fitView({
+          nodes: targetIds.map((id) => ({ id })),
+          padding: 0.3,
+          duration: 400,
+        })
+      } catch {
+        // fitView is best-effort in environments without layout dimensions.
+      }
+    }, 50)
+    return () => window.clearTimeout(timer)
+  }, [flowInstance, focusRequest, nodes])
+
   return (
     <div
       className="h-[560px] w-full overflow-hidden rounded-2xl border border-stone-200 bg-stone-50 shadow-sm"
@@ -149,6 +220,7 @@ export default function MindMapCanvas({
         nodesConnectable={false}
         elementsSelectable={false}
         panOnScroll
+        onInit={(instance) => setFlowInstance(instance)}
         onPaneClick={onClearSelection}
         onNodeClick={(_, node) => onSelectNode(node.id)}
         proOptions={{ hideAttribution: true }}

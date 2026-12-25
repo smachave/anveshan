@@ -130,6 +130,7 @@ class StructuredTurnResult:
     response_id: str | None = None
     text: str = ""
     turn_limit: dict[str, Any] | None = None
+    usage: dict[str, Any] | None = None
 
 
 def _as_dict_list(value: Any) -> list[dict[str, Any]]:
@@ -376,6 +377,7 @@ class SarvamService:
         output_errors = stream_errors
         output_skipped = stream_skipped
         output_note = stream_note
+        usage: dict[str, Any] | None = None
 
         if turn is not None:
             turn_output = getattr(turn, "structured_output", None)
@@ -396,6 +398,18 @@ class SarvamService:
             turn_note = getattr(turn, "output_note", None)
             if turn_note:
                 output_note = str(turn_note)
+            turn_usage = getattr(turn, "usage", None)
+            if turn_usage is not None:
+                if isinstance(turn_usage, dict):
+                    usage = dict(turn_usage)
+                elif hasattr(turn_usage, "model_dump"):
+                    usage = turn_usage.model_dump(mode="json")
+                elif hasattr(turn_usage, "__dict__"):
+                    usage = {
+                        key: value
+                        for key, value in vars(turn_usage).items()
+                        if not key.startswith("_")
+                    }
 
         return StructuredTurnResult(
             structured_output=structured_output,
@@ -406,6 +420,7 @@ class SarvamService:
             response_id=response_id,
             text="".join(text_parts),
             turn_limit=turn_limit,
+            usage=usage,
         )
 
     # --- Voice -----------------------------------------------------------

@@ -79,3 +79,19 @@ export function retryWorkspace(id: string): Promise<JobEnqueuedResponse> {
     method: 'POST',
   })
 }
+
+export function expandNode(
+  workspaceId: string,
+  nodeId: string,
+  question?: string,
+): Promise<JobEnqueuedResponse> {
+  const trimmed = question?.trim()
+  return request<JobEnqueuedResponse>(`/workspaces/${workspaceId}/expand`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      node_id: nodeId,
+      question: trimmed ? trimmed : null,
+    }),
+  })
+}

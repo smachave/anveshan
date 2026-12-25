@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getWorkspace, retryWorkspace, updateWorkspace } from '../api/client'
-import GuidePanel from '../components/GuidePanel'
-import MindMapCanvas from '../components/MindMapCanvas'
+import { expandNode, getWorkspace, retryWorkspace, updateWorkspace } from '../api/client'
+import GuidePanel, { type QuestionPrefill } from '../components/GuidePanel'
+import MindMapCanvas, { type FocusRequest } from '../components/MindMapCanvas'
 import WorkspaceHeader from '../components/WorkspaceHeader'
 import type { Workspace, WorkspaceSnapshot, WorkspaceStatus } from '../types'
 
@@ -76,6 +76,23 @@ export default function WorkspacePage() {
   const [retryError, setRetryError] = useState<string | null>(null)
   const [languageUpdating, setLanguageUpdating] = useState(false)
   const [languageError, setLanguageError] = useState<string | null>(null)
+  const [pendingExpandNodeId, setPendingExpandNodeId] = useState<string | null>(null)
+  const [expandError, setExpandError] = useState<string | null>(null)
+  const [lastExpandAttempt, setLastExpandAttempt] = useState<{
+    nodeId: string
+    question?: string
+  } | null>(null)
+  const [prefillQuestion, setPrefillQuestion] = useState<QuestionPrefill | null>(
+    null,
+  )
+  const [newNodeIds, setNewNodeIds] = useState<string[]>([])
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
+
+  const initializedRef = useRef(false)
+  const knownNodeIdsRef = useRef<Set<string>>(new Set())
+  const lastHandledDoneJobIdRef = useRef<string | null>(null)
+  const lastHandledFailedJobIdRef = useRef<string | null>(null)
+  const newHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -93,7 +110,10 @@ export default function WorkspacePage() {
         setSnapshot(data)
         setError(null)
         setLoading(false)
-        if (POLLING_STATUSES.includes(data.workspace.status)) {
+        const shouldPoll =
+          POLLING_STATUSES.includes(data.workspace.status) ||
+          data.active_job !== null
+        if (shouldPoll) {
           timer = setTimeout(poll, 1500)
         }
       } catch (err) {
@@ -116,6 +136,84 @@ export default function WorkspacePage() {
   }, [id, reloadKey])
 
   useEffect(() => {
+    return () => {
+      if (newHighlightTimerRef.current) {
+        clearTimeout(newHighlightTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!snapshot) {
+      return
+    }
+    const nodeIds = new Set(snapshot.nodes.map((node) => node.id))
+    const lastJob = snapshot.last_job
+
+    if (!initializedRef.current) {
+      initializedRef.current = true
+      knownNodeIdsRef.current = nodeIds
+      if (lastJob?.type === 'expand_node' && lastJob.status === 'done') {
+        lastHandledDoneJobIdRef.current = lastJob.id
+      }
+      if (lastJob?.type === 'expand_node' && lastJob.status === 'failed') {
+        lastHandledFailedJobIdRef.current = lastJob.id
+      }
+      return
+    }
+
+    if (
+      lastJob &&
+      lastJob.type === 'expand_node' &&
+      lastJob.status === 'done' &&
+      lastJob.id !== lastHandledDoneJobIdRef.current
+    ) {
+      lastHandledDoneJobIdRef.current = lastJob.id
+      const targetId =
+        typeof lastJob.payload.node_id === 'string'
+          ? lastJob.payload.node_id
+          : null
+      const addedIds = snapshot.nodes
+        .filter((node) => !knownNodeIdsRef.current.has(node.id))
+        .map((node) => node.id)
+      setNewNodeIds(addedIds)
+      if (targetId) {
+        setSelectedNodeId(targetId)
+        setFocusRequest({
+          nodeIds: [targetId, ...addedIds],
+          version: Date.now(),
+        })
+      } else if (addedIds.length > 0) {
+        setFocusRequest({ nodeIds: addedIds, version: Date.now() })
+      }
+      setPendingExpandNodeId(null)
+      setExpandError(null)
+      if (newHighlightTimerRef.current) {
+        clearTimeout(newHighlightTimerRef.current)
+      }
+      newHighlightTimerRef.current = setTimeout(() => {
+        setNewNodeIds([])
+      }, 4000)
+    }
+
+    if (
+      lastJob &&
+      lastJob.type === 'expand_node' &&
+      lastJob.status === 'failed' &&
+      lastJob.id !== lastHandledFailedJobIdRef.current
+    ) {
+      lastHandledFailedJobIdRef.current = lastJob.id
+      setPendingExpandNodeId(null)
+    }
+
+    if (snapshot.active_job?.type === 'expand_node') {
+      setPendingExpandNodeId(null)
+    }
+
+    knownNodeIdsRef.current = nodeIds
+  }, [snapshot])
+
+  useEffect(() => {
     if (!snapshot || !selectedNodeId) {
       return
     }
@@ -123,6 +221,49 @@ export default function WorkspacePage() {
       setSelectedNodeId(null)
     }
   }, [snapshot, selectedNodeId])
+
+  const handleSelectNode = useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId)
+    setExpandError(null)
+    setPrefillQuestion(null)
+  }, [])
+
+  const handleExpand = useCallback(
+    async (nodeId: string, question?: string) => {
+      if (!id) {
+        return
+      }
+      setExpandError(null)
+      setPendingExpandNodeId(nodeId)
+      setSelectedNodeId(nodeId)
+      setPrefillQuestion(null)
+      setLastExpandAttempt({ nodeId, question })
+      try {
+        await expandNode(id, nodeId, question)
+        setReloadKey((key) => key + 1)
+      } catch (err) {
+        setPendingExpandNodeId(null)
+        setExpandError(
+          err instanceof Error ? err.message : 'Could not expand this branch.',
+        )
+        setReloadKey((key) => key + 1)
+      }
+    },
+    [id],
+  )
+
+  const handleExploreFromNode = useCallback(
+    (nodeId: string) => {
+      void handleExpand(nodeId)
+    },
+    [handleExpand],
+  )
+
+  const handlePrefillQuestion = useCallback((nodeId: string, question: string) => {
+    setSelectedNodeId(nodeId)
+    setExpandError(null)
+    setPrefillQuestion({ nodeId, question, key: Date.now() })
+  }, [])
 
   async function handleRetry() {
     if (!id) {
@@ -209,10 +350,52 @@ export default function WorkspacePage() {
     return null
   }
 
-  const { workspace, documents, nodes, sources, active_job, notices } = snapshot
+  const { workspace, documents, nodes, sources, active_job, last_job, notices } =
+    snapshot
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
   const isPolling = POLLING_STATUSES.includes(workspace.status)
   const progress = progressMessage(workspace)
+
+  const activeExpandJob =
+    active_job?.type === 'expand_node' ? active_job : null
+  const expandingNodeId =
+    activeExpandJob && typeof activeExpandJob.payload.node_id === 'string'
+      ? activeExpandJob.payload.node_id
+      : pendingExpandNodeId
+  const actionsDisabled = Boolean(active_job) || pendingExpandNodeId !== null
+  const failedExpandJob =
+    last_job &&
+    last_job.type === 'expand_node' &&
+    last_job.status === 'failed' &&
+    selectedNodeId &&
+    last_job.payload.node_id === selectedNodeId
+      ? last_job
+      : null
+  const expansionError =
+    expandError ??
+    (failedExpandJob
+      ? failedExpandJob.error_message ?? 'Could not expand this branch.'
+      : null)
+
+  function handleRetryExpansion() {
+    if (failedExpandJob) {
+      const nodeId =
+        typeof failedExpandJob.payload.node_id === 'string'
+          ? failedExpandJob.payload.node_id
+          : selectedNodeId
+      const question =
+        typeof failedExpandJob.payload.question === 'string'
+          ? failedExpandJob.payload.question
+          : undefined
+      if (nodeId) {
+        void handleExpand(nodeId, question)
+      }
+      return
+    }
+    if (lastExpandAttempt) {
+      void handleExpand(lastExpandAttempt.nodeId, lastExpandAttempt.question)
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -332,8 +515,13 @@ export default function WorkspacePage() {
             nodes={nodes}
             sources={sources}
             selectedNodeId={selectedNodeId}
-            onSelectNode={setSelectedNodeId}
+            expandingNodeId={expandingNodeId}
+            newNodeIds={newNodeIds}
+            actionsDisabled={actionsDisabled}
+            focusRequest={focusRequest}
+            onSelectNode={handleSelectNode}
             onClearSelection={() => setSelectedNodeId(null)}
+            onExplore={handleExploreFromNode}
           />
           <GuidePanel
             workspace={workspace}
@@ -341,6 +529,14 @@ export default function WorkspacePage() {
             sources={sources}
             selectedNode={selectedNode}
             onClearSelection={() => setSelectedNodeId(null)}
+            onSelectNode={handleSelectNode}
+            onExpand={(nodeId, question) => void handleExpand(nodeId, question)}
+            expandingNodeId={expandingNodeId}
+            actionsDisabled={actionsDisabled}
+            expansionError={expansionError}
+            onRetryExpansion={handleRetryExpansion}
+            prefillQuestion={prefillQuestion}
+            onPrefillQuestion={handlePrefillQuestion}
           />
         </div>
       )}

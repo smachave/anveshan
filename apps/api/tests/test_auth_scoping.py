@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi.testclient import TestClient
 
 
@@ -29,7 +31,13 @@ def test_workspaces_are_isolated_by_cookie(client, other_client):
         == 404
     )
     assert other_client.delete(f"/api/workspaces/{workspace_id}").status_code == 404
-    assert other_client.post(f"/api/workspaces/{workspace_id}/expand").status_code == 404
+    assert (
+        other_client.post(
+            f"/api/workspaces/{workspace_id}/expand",
+            json={"node_id": str(uuid.uuid4())},
+        ).status_code
+        == 404
+    )
 
     # Owner's workspace is untouched.
     data = client.get(f"/api/workspaces/{workspace_id}").json()

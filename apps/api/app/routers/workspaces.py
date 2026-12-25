@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -31,6 +32,7 @@ from app.models import (
 )
 from app.schemas.workspace import (
     DocumentRead,
+    ExpandRequest,
     JobEnqueuedResponse,
     JobRead,
     MessageRead,
@@ -256,6 +258,11 @@ def get_workspace_snapshot(
         )
         .order_by(Job.created_at.desc())
     ).first()
+    last_job = db.scalars(
+        select(Job)
+        .where(Job.workspace_id == workspace.id)
+        .order_by(Job.created_at.desc())
+    ).first()
     notices = list(
         db.scalars(
             select(WorkspaceEvent)
@@ -282,6 +289,7 @@ def get_workspace_snapshot(
         sources=[SourceRead.model_validate(s) for s in sources],
         messages=[MessageRead.model_validate(m) for m in messages],
         active_job=JobRead.model_validate(active_job) if active_job else None,
+        last_job=JobRead.model_validate(last_job) if last_job else None,
         notices=[WorkspaceEventRead.model_validate(e) for e in notices],
         session=SarvamSessionRead.model_validate(session) if session else None,
     )
@@ -435,17 +443,74 @@ def add_document_stub(
     )
 
 
-@router.post("/{workspace_id}/expand", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-def expand_node_stub(
+@router.post(
+    "/{workspace_id}/expand",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobEnqueuedResponse,
+)
+def expand_node(
     workspace_id: str,
+    body: ExpandRequest,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> None:
-    get_owned_workspace(db, user, workspace_id)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Branch expansion is implemented in Phase 3",
-    )
+) -> JobEnqueuedResponse:
+    workspace = get_owned_workspace(db, user, workspace_id)
+    node = db.scalars(
+        select(Node).where(
+            Node.id == body.node_id,
+            Node.workspace_id == workspace.id,
+        )
+    ).first()
+    if node is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Node not found in workspace",
+        )
+    if workspace.status != "ready":
+        raise _bad_request("Workspace must be ready before expanding nodes")
+
+    active_job = db.scalars(
+        select(Job)
+        .where(
+            Job.workspace_id == workspace.id,
+            Job.status.in_(("queued", "running")),
+        )
+        .order_by(Job.created_at.desc())
+    ).first()
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An active job is already running for this workspace ({active_job.id})",
+        )
+
+    question = body.question.strip() if body.question and body.question.strip() else None
+    try:
+        job = enqueue_job(
+            db,
+            job_type="expand_node",
+            workspace_id=workspace.id,
+            payload={"node_id": str(node.id), "question": question},
+            max_attempts=2,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        active_job = db.scalars(
+            select(Job)
+            .where(
+                Job.workspace_id == workspace.id,
+                Job.status.in_(("queued", "running")),
+            )
+            .order_by(Job.created_at.desc())
+        ).first()
+        detail = "An active job is already running for this workspace"
+        if active_job is not None:
+            detail += f" ({active_job.id})"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        ) from None
+    return JobEnqueuedResponse(job_id=job.id)
 
 
 @router.post("/{workspace_id}/ask", status_code=status.HTTP_501_NOT_IMPLEMENTED)

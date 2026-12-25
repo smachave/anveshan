@@ -159,8 +159,14 @@ class WorkspaceSnapshot(BaseModel):
     sources: list[SourceRead] = Field(default_factory=list)
     messages: list[MessageRead] = Field(default_factory=list)
     active_job: JobRead | None = None
+    last_job: JobRead | None = None
     notices: list[WorkspaceEventRead] = Field(default_factory=list)
     session: SarvamSessionRead | None = None
+
+
+class ExpandRequest(BaseModel):
+    node_id: uuid.UUID
+    question: str | None = Field(default=None, max_length=2000)
 
 
 class JobEnqueuedResponse(BaseModel):

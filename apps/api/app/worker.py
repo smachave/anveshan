@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.db import make_engine, make_session_factory
+from app.services.expansion import expand_node
 from app.services.jobs import JobHandler, claim_next_job, execute_job
 from app.services.provisioning import bootstrap_workspace
 from app.services.sarvam import SarvamService
@@ -19,7 +20,10 @@ logger = logging.getLogger(__name__)
 
 
 def default_handlers() -> Mapping[str, JobHandler]:
-    return {"bootstrap_workspace": bootstrap_workspace}
+    return {
+        "bootstrap_workspace": bootstrap_workspace,
+        "expand_node": expand_node,
+    }
 
 
 def run_worker(

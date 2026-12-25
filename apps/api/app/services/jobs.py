@@ -8,13 +8,16 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import Job, Workspace, utcnow
+from app.models import Job, Workspace, WorkspaceEvent, utcnow
 from app.services.sarvam import SarvamService
 from app.services.storage import Storage
 
 logger = logging.getLogger(__name__)
 
 JobHandler = Callable[[Session, Job, SarvamService, Storage], dict[str, Any]]
+
+# Job types whose failure should not put the whole workspace into the error state.
+NON_FATAL_JOB_TYPES = {"expand_node"}
 
 
 class UnrecoverableJobError(RuntimeError):
@@ -107,9 +110,21 @@ def execute_job(
                 if job.workspace_id is not None:
                     workspace = db.get(Workspace, job.workspace_id)
                     if workspace is not None:
-                        workspace.status = "error"
-                        workspace.error_message = str(exc)[:4000]
-                        workspace.updated_at = utcnow()
+                        if job.type in NON_FATAL_JOB_TYPES:
+                            workspace.updated_at = utcnow()
+                            db.add(
+                                WorkspaceEvent(
+                                    workspace_id=workspace.id,
+                                    type="info",
+                                    message=(
+                                        f"Could not expand branch: {str(exc)[:500]}"
+                                    ),
+                                )
+                            )
+                        else:
+                            workspace.status = "error"
+                            workspace.error_message = str(exc)[:4000]
+                            workspace.updated_at = utcnow()
             else:
                 job.status = "queued"
                 job.run_after = utcnow() + timedelta(seconds=_backoff_seconds(job.attempts))

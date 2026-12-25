@@ -134,6 +134,7 @@ export interface WorkspaceSnapshot {
   sources: SourceRecord[]
   messages: MessageRecord[]
   active_job: JobRecord | null
+  last_job: JobRecord | null
   notices: WorkspaceEventRecord[]
   session: SarvamSessionRecord | null
 }

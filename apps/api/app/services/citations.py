@@ -304,3 +304,31 @@ def resolve_ref_kinds(
                 else:
                     has_document = True
     return has_document, has_web
+
+
+def select_citations_for_refs(
+    source_refs: list[Any],
+    citations: list[NormalizedCitation],
+) -> list[NormalizedCitation]:
+    """Return citations whose aliases match any of the given source_refs."""
+    matched: list[NormalizedCitation] = []
+    seen: set[int] = set()
+    for source_ref in source_refs:
+        ref = getattr(source_ref, "ref", None)
+        if ref is None and isinstance(source_ref, dict):
+            ref = source_ref.get("ref")
+        if not isinstance(ref, str):
+            continue
+        normalized_ref = ref.strip().lower()
+        if not normalized_ref:
+            continue
+        for citation in citations:
+            if id(citation) in seen:
+                continue
+            if any(
+                _ref_matches_alias(normalized_ref, alias)
+                for alias in citation.aliases
+            ):
+                seen.add(id(citation))
+                matched.append(citation)
+    return matched

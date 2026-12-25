@@ -189,6 +189,6 @@ def test_delete_workspace_cleans_up_sarvam_and_db(client, db_session, fake_sarva
 def test_stub_endpoints_return_501(client):
     created = _create_document_workspace(client).json()
     workspace_id = created["workspace_id"]
-    for path in ("documents", "expand", "ask"):
+    for path in ("documents", "ask"):
         response = client.post(f"/api/workspaces/{workspace_id}/{path}")
         assert response.status_code == 501

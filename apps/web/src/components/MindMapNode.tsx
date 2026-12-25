@@ -5,34 +5,41 @@ export interface MindMapNodeData extends Record<string, unknown> {
   node: NodeRecord
   sourceCount: number
   selected: boolean
+  expanding: boolean
+  isNew: boolean
+  actionsDisabled: boolean
   onSelect: (nodeId: string) => void
+  onExplore: (nodeId: string) => void
 }
 
 export type MindMapFlowNode = Node<MindMapNodeData, 'mindMapNode'>
 
 export default function MindMapNode({ data }: NodeProps<MindMapFlowNode>) {
-  const { node, sourceCount, selected, onSelect } = data
+  const {
+    node,
+    sourceCount,
+    selected,
+    expanding,
+    isNew,
+    actionsDisabled,
+    onSelect,
+    onExplore,
+  } = data
   const isRoot = node.depth === 0
   const explored = Boolean(node.explored_at)
+  const exploreDisabled = actionsDisabled || expanding
 
   return (
     <div
       data-testid={`mindmap-node-${node.id}`}
-      role="button"
-      tabIndex={0}
-      aria-pressed={selected}
       onClick={() => onSelect(node.id)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onSelect(node.id)
-        }
-      }}
       className={`w-full cursor-pointer rounded-xl border bg-white px-3 py-2.5 text-left shadow-sm transition ${
         selected
           ? 'border-moss ring-2 ring-leaf'
           : 'border-stone-200 hover:border-moss/50 hover:shadow-md'
-      } ${isRoot ? 'border-moss/40 bg-leaf/40' : ''}`}
+      } ${isRoot ? 'border-moss/40 bg-leaf/40' : ''} ${
+        isNew ? 'new-node-highlight ring-2 ring-amber-300' : ''
+      }`}
     >
       {!isRoot && (
         <Handle
@@ -42,43 +49,66 @@ export default function MindMapNode({ data }: NodeProps<MindMapFlowNode>) {
         />
       )}
 
-      <div className="flex items-center justify-between gap-2">
-        <span
-          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-            isRoot ? 'bg-moss text-white' : 'bg-stone-100 text-stone-600'
-          }`}
-        >
-          {isRoot ? 'Root' : 'Branch'}
-        </span>
-        {explored && (
-          <span className="rounded-full bg-leaf px-1.5 py-0.5 text-[10px] font-semibold text-moss">
-            Explored
+      <div
+        role="button"
+        tabIndex={0}
+        aria-pressed={selected}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onSelect(node.id)
+          }
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+              isRoot ? 'bg-moss text-white' : 'bg-stone-100 text-stone-600'
+            }`}
+          >
+            {isRoot ? 'Root' : 'Branch'}
           </span>
+          <div className="flex items-center gap-1.5">
+            {expanding && (
+              <span
+                className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-amber-300 border-t-amber-800"
+                role="status"
+                aria-label="Researching branch"
+              />
+            )}
+            {explored && (
+              <span className="rounded-full bg-leaf px-1.5 py-0.5 text-[10px] font-semibold text-moss">
+                Explored
+              </span>
+            )}
+          </div>
+        </div>
+
+        <h3 className="mt-1.5 text-sm font-semibold leading-snug text-ink">
+          {node.title}
+        </h3>
+        {node.hook && (
+          <p className="mt-1 line-clamp-2 text-xs leading-snug text-stone-600">
+            {node.hook}
+          </p>
         )}
       </div>
-
-      <h3 className="mt-1.5 text-sm font-semibold leading-snug text-ink">
-        {node.title}
-      </h3>
-      {node.hook && (
-        <p className="mt-1 line-clamp-2 text-xs leading-snug text-stone-600">
-          {node.hook}
-        </p>
-      )}
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-[11px] text-stone-500">
           {sourceCount} {sourceCount === 1 ? 'source' : 'sources'}
         </span>
-        {!isRoot && (
+        {!isRoot && !explored && (
           <button
             type="button"
-            disabled
-            title="Branch expansion arrives in Phase 3"
-            onClick={(event) => event.stopPropagation()}
-            className="rounded-md border border-stone-200 px-2 py-0.5 text-[11px] font-medium text-stone-400"
+            disabled={exploreDisabled}
+            onClick={(event) => {
+              event.stopPropagation()
+              onExplore(node.id)
+            }}
+            className="rounded-md border border-moss/40 bg-white px-2 py-0.5 text-[11px] font-medium text-moss transition hover:bg-leaf disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
           >
-            Explore
+            {expanding ? 'Researching…' : 'Explore'}
           </button>
         )}
       </div>

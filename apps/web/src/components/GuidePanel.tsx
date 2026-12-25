@@ -1,5 +1,13 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
 import type { NodeRecord, SourceRecord, Workspace } from '../types'
+import MarkdownText from './MarkdownText'
+
+export interface QuestionPrefill {
+  nodeId: string
+  question: string
+  key: number
+}
 
 interface GuidePanelProps {
   workspace: Workspace
@@ -7,7 +15,17 @@ interface GuidePanelProps {
   sources: SourceRecord[]
   selectedNode: NodeRecord | null
   onClearSelection: () => void
+  onSelectNode?: (nodeId: string) => void
+  onExpand: (nodeId: string, question?: string) => void
+  expandingNodeId?: string | null
+  actionsDisabled?: boolean
+  expansionError?: string | null
+  onRetryExpansion?: () => void
+  prefillQuestion?: QuestionPrefill | null
+  onPrefillQuestion?: (nodeId: string, question: string) => void
 }
+
+const MAX_DEPTH = 5
 
 function SourceList({ sources }: { sources: SourceRecord[] }) {
   if (sources.length === 0) {
@@ -60,7 +78,15 @@ function SourceList({ sources }: { sources: SourceRecord[] }) {
   )
 }
 
-function SuggestedQuestions({ questions }: { questions: string[] }) {
+function SuggestedQuestions({
+  questions,
+  onPick,
+  disabled = false,
+}: {
+  questions: string[]
+  onPick?: (question: string) => void
+  disabled?: boolean
+}) {
   if (questions.length === 0) {
     return null
   }
@@ -71,11 +97,15 @@ function SuggestedQuestions({ questions }: { questions: string[] }) {
       </h3>
       <ul className="mt-2 flex flex-wrap gap-2">
         {questions.map((question) => (
-          <li
-            key={question}
-            className="rounded-full border border-stone-200 bg-white px-3 py-1 text-xs text-stone-700"
-          >
-            {question}
+          <li key={question}>
+            <button
+              type="button"
+              disabled={disabled || !onPick}
+              onClick={() => onPick?.(question)}
+              className="rounded-full border border-stone-200 bg-white px-3 py-1 text-left text-xs text-stone-700 transition hover:border-moss/50 hover:bg-leaf/40 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {question}
+            </button>
           </li>
         ))}
       </ul>
@@ -89,8 +119,33 @@ export default function GuidePanel({
   sources,
   selectedNode,
   onClearSelection,
+  onSelectNode,
+  onExpand,
+  expandingNodeId = null,
+  actionsDisabled = false,
+  expansionError = null,
+  onRetryExpansion,
+  prefillQuestion = null,
+  onPrefillQuestion,
 }: GuidePanelProps) {
+  const [question, setQuestion] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const rootNode = nodes.find((node) => node.depth === 0) ?? null
+
+  useEffect(() => {
+    setQuestion('')
+  }, [selectedNode?.id])
+
+  useEffect(() => {
+    if (
+      prefillQuestion &&
+      selectedNode &&
+      prefillQuestion.nodeId === selectedNode.id
+    ) {
+      setQuestion(prefillQuestion.question)
+      inputRef.current?.focus()
+    }
+  }, [prefillQuestion?.key, prefillQuestion?.nodeId, selectedNode?.id])
 
   if (!selectedNode) {
     const language = LANGUAGE_BY_CODE[workspace.language_code]
@@ -134,7 +189,17 @@ export default function GuidePanel({
 
         {rootNode && rootNode.suggested_questions.length > 0 && (
           <div className="mt-4">
-            <SuggestedQuestions questions={rootNode.suggested_questions} />
+            <SuggestedQuestions
+              questions={rootNode.suggested_questions}
+              disabled={actionsDisabled}
+              onPick={(picked) => {
+                if (onPrefillQuestion) {
+                  onPrefillQuestion(rootNode.id, picked)
+                } else {
+                  onSelectNode?.(rootNode.id)
+                }
+              }}
+            />
           </div>
         )}
 
@@ -148,6 +213,27 @@ export default function GuidePanel({
 
   const nodeSources = sources.filter((source) => source.node_id === selectedNode.id)
   const explored = Boolean(selectedNode.explored_at)
+  const hasChildren = nodes.some((node) => node.parent_id === selectedNode.id)
+  const isMaxDepth = selectedNode.depth >= MAX_DEPTH
+  const isExpandingThis = expandingNodeId === selectedNode.id
+  const isExpandingOther =
+    Boolean(expandingNodeId) && expandingNodeId !== selectedNode.id
+  const controlsDisabled = actionsDisabled || Boolean(expandingNodeId)
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedNode || controlsDisabled) {
+      return
+    }
+    const trimmed = question.trim()
+    onExpand(selectedNode.id, trimmed || undefined)
+    setQuestion('')
+  }
+
+  function handlePickSuggested(picked: string) {
+    setQuestion(picked)
+    inputRef.current?.focus()
+  }
 
   return (
     <aside
@@ -163,11 +249,18 @@ export default function GuidePanel({
             {selectedNode.title}
           </h2>
         </div>
-        {explored && (
-          <span className="shrink-0 rounded-full bg-leaf px-2 py-0.5 text-xs font-semibold text-moss">
-            Explored
-          </span>
-        )}
+        <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+          {explored && (
+            <span className="rounded-full bg-leaf px-2 py-0.5 text-xs font-semibold text-moss">
+              Explored
+            </span>
+          )}
+          {explored && hasChildren && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+              Go deeper
+            </span>
+          )}
+        </div>
       </div>
 
       {selectedNode.hook && (
@@ -176,8 +269,59 @@ export default function GuidePanel({
         </p>
       )}
 
+      {isMaxDepth && (
+        <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-600">
+          <span className="font-semibold text-stone-700">Deepest level reached.</span>{' '}
+          You can still ask follow-up questions for an explanation-only update.
+        </div>
+      )}
+
+      {isExpandingThis && (
+        <div
+          className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          role="status"
+        >
+          <span
+            className="inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-amber-300 border-t-amber-800"
+            aria-hidden="true"
+          />
+          Researching this branch…
+        </div>
+      )}
+      {isExpandingOther && (
+        <div
+          className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          role="status"
+        >
+          Researching another branch…
+        </div>
+      )}
+
+      {expansionError && (
+        <div
+          className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          role="alert"
+        >
+          <p>{expansionError}</p>
+          {onRetryExpansion && (
+            <button
+              type="button"
+              onClick={onRetryExpansion}
+              disabled={controlsDisabled}
+              className="mt-2 rounded-lg bg-moss px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="mt-4">
-        <SuggestedQuestions questions={selectedNode.suggested_questions} />
+        <SuggestedQuestions
+          questions={selectedNode.suggested_questions}
+          onPick={handlePickSuggested}
+          disabled={controlsDisabled}
+        />
       </div>
 
       <div className="mt-4">
@@ -185,14 +329,12 @@ export default function GuidePanel({
           Explanation and key points
         </h3>
         {selectedNode.explanation ? (
-          <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-stone-700">
-            {selectedNode.explanation}
-          </p>
+          <div className="mt-2">
+            <MarkdownText text={selectedNode.explanation} />
+          </div>
         ) : (
           <div className="mt-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3 py-3 text-sm text-stone-500">
-            {selectedNode.depth === 0
-              ? 'This is the root of your map. Select a branch to explore it.'
-              : 'Explanation and key points will appear here after you explore this branch.'}
+            Explanation and key points will appear here after you explore this branch.
           </div>
         )}
         {selectedNode.key_points.length > 0 && (
@@ -212,6 +354,51 @@ export default function GuidePanel({
           <SourceList sources={nodeSources} />
         </div>
       </div>
+
+      {!explored && (
+        <button
+          type="button"
+          onClick={() => onExpand(selectedNode.id)}
+          disabled={controlsDisabled}
+          className="mt-4 w-full rounded-lg bg-moss px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isExpandingThis ? 'Researching…' : 'Explore this branch'}
+        </button>
+      )}
+
+      {explored && hasChildren && (
+        <p className="mt-4 text-xs text-stone-500">
+          Go deeper by exploring a child branch or asking a follow-up question.
+        </p>
+      )}
+
+      <form onSubmit={handleSubmit} className="mt-4">
+        <label
+          htmlFor="follow-up-question"
+          className="text-xs font-semibold uppercase tracking-wide text-stone-500"
+        >
+          Follow-up question
+        </label>
+        <div className="mt-2 flex gap-2">
+          <input
+            id="follow-up-question"
+            ref={inputRef}
+            type="text"
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            disabled={controlsDisabled}
+            placeholder={`Ask about ${selectedNode.title}…`}
+            className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-ink placeholder:text-stone-400 focus:border-moss focus:outline-none focus:ring-1 focus:ring-moss disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400"
+          />
+          <button
+            type="submit"
+            disabled={controlsDisabled || !question.trim()}
+            className="rounded-lg border border-moss px-3 py-2 text-sm font-semibold text-moss transition hover:bg-leaf disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
+          >
+            Ask
+          </button>
+        </div>
+      </form>
 
       <button
         type="button"
