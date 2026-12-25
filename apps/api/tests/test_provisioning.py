@@ -44,20 +44,70 @@ def test_document_workspace_provisioning(client, session_factory, storage, fake_
 
     snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
     workspace = snapshot["workspace"]
-    assert workspace["status"] == "provisioned"
+    assert workspace["status"] == "ready"
     assert workspace["kb_id"] == "kb-1"
     assert workspace["builder_agent_id"] == "agent-1"
     assert workspace["builder_version"] == 1
     assert workspace["tutor_agent_id"] == "agent-2"
     assert workspace["tutor_version"] == 1
     assert workspace["error_message"] is None
+    assert workspace["graph_version"] == 1
+    assert workspace["node_count"] == 5
     assert snapshot["active_job"] is None
     assert snapshot["session"]["session_id"] == "session-1"
     assert snapshot["session"]["status"] == "active"
     assert snapshot["session"]["agent_version"] == 1
     assert snapshot["documents"][0]["status"] == "ready"
     assert snapshot["documents"][0]["sarvam_file_id"] == "file-1"
+    assert snapshot["documents"][0]["parsed_outline"]["text"].startswith("# Notes")
     assert {notice["type"] for notice in snapshot["notices"]} == {"source_added", "info"}
+
+    nodes = snapshot["nodes"]
+    assert len(nodes) == 5
+    root = next(node for node in nodes if node["depth"] == 0)
+    children = [node for node in nodes if node["depth"] == 1]
+    assert root["origin"] == "root"
+    assert root["title"] == "Test workspace"
+    assert root["hook"] == "An overview of the test workspace."
+    assert root["suggested_questions"] == ["What should I learn first?"]
+    assert [child["title"] for child in children] == [
+        "Branch One",
+        "Branch Two",
+        "Branch Three",
+        "Branch Four",
+    ]
+    assert all(child["parent_id"] == root["id"] for child in children)
+    assert all(child["origin"] == "document" for child in children)
+    assert children[0]["hook"] == "First branch hook"
+    assert children[0]["suggested_questions"] == ["What is branch one?"]
+    assert all(node["explored_at"] is None for node in nodes)
+
+    assert len(snapshot["sources"]) == 5  # root + 4 branches
+    assert all(source["kind"] == "document" for source in snapshot["sources"])
+    assert all(source["verified"] is True for source in snapshot["sources"])
+    assert all(source["title"] == "notes.txt" for source in snapshot["sources"])
+    assert all(source["location"] == "Page 1" for source in snapshot["sources"])
+
+    assert len(snapshot["messages"]) == 1
+    guide = snapshot["messages"][0]
+    assert guide["role"] == "assistant"
+    assert guide["node_id"] == root["id"]
+    assert "An overview of the test workspace." in guide["content"]
+    assert "Branch One" in guide["content"]
+    assert len(guide["citations"]) == 1
+
+    assert len(fake_sarvam.calls_of("get_parsed_markdown")) == 1
+    builder_session_call = fake_sarvam.calls_of("create_builder_session")[0]
+    assert builder_session_call["agent_id"] == "agent-1"
+    assert builder_session_call["metadata"] == {
+        "workspace_id": workspace_id,
+        "role": "builder",
+    }
+    builder_turn_call = fake_sarvam.calls_of("run_structured_turn")[0]
+    assert "Document outline for notes.txt" in builder_turn_call["input"]
+    assert "Mode: document" in builder_turn_call["input"]
+    assert "Target language: English (en-IN)" in builder_turn_call["input"]
+    assert fake_sarvam.calls_of("delete_session") == [{"session_id": "session-2"}]
 
     assert len(fake_sarvam.calls_of("create_knowledge_base")) == 1
     assert len(fake_sarvam.calls_of("upload_document")) == 1
@@ -127,11 +177,20 @@ def test_web_workspace_provisions_agents_without_kb(
 
     snapshot = client.get(f"/api/workspaces/{created['workspace_id']}").json()
     workspace = snapshot["workspace"]
-    assert workspace["status"] == "provisioned"
+    assert workspace["status"] == "ready"
     assert workspace["kb_id"] is None
     assert workspace["builder_agent_id"] is not None
     assert workspace["tutor_agent_id"] is not None
     assert snapshot["session"]["session_id"] == "session-1"
+    assert len(snapshot["nodes"]) == 5
+    assert all(node["origin"] == "web" for node in snapshot["nodes"] if node["depth"] == 1)
+    assert len(snapshot["sources"]) == 5
+    assert all(source["kind"] == "web" for source in snapshot["sources"])
+    assert all(
+        source["url"] == "https://example.com/photosynthesis"
+        for source in snapshot["sources"]
+    )
+    assert fake_sarvam.calls_of("get_parsed_markdown") == []
 
     assert fake_sarvam.calls_of("create_knowledge_base") == []
     assert fake_sarvam.calls_of("upload_document") == []
@@ -142,6 +201,9 @@ def test_web_workspace_provisions_agents_without_kb(
         assert call["publish_bindings"] is False
         assert spec.knowledge_bases is None
         assert [tool.name for tool in spec.builtin_tools] == ["web_search"]
+    builder_turn_call = fake_sarvam.calls_of("run_structured_turn")[0]
+    assert "Mode: web" in builder_turn_call["input"]
+    assert "Use web search" in builder_turn_call["input"]
 
 
 def test_hybrid_workspace_provisions_kb_and_web_search(
@@ -152,9 +214,14 @@ def test_hybrid_workspace_provisions_kb_and_web_search(
 
     snapshot = client.get(f"/api/workspaces/{created['workspace_id']}").json()
     workspace = snapshot["workspace"]
-    assert workspace["status"] == "provisioned"
+    assert workspace["status"] == "ready"
     assert workspace["kb_id"] == "kb-1"
     assert snapshot["documents"][0]["status"] == "ready"
+    assert len(snapshot["nodes"]) == 5
+    assert {source["kind"] for source in snapshot["sources"]} == {"document", "web"}
+    assert {node["origin"] for node in snapshot["nodes"] if node["depth"] == 1} == {
+        "hybrid"
+    }
 
     assert len(fake_sarvam.calls_of("create_knowledge_base")) == 1
     assert len(fake_sarvam.calls_of("upload_document")) == 1
@@ -165,6 +232,9 @@ def test_hybrid_workspace_provisions_kb_and_web_search(
         assert call["publish_bindings"] is True
         assert spec.knowledge_bases == ("kb-1",)
         assert [tool.name for tool in spec.builtin_tools] == ["web_search"]
+    builder_turn_call = fake_sarvam.calls_of("run_structured_turn")[0]
+    assert "Mode: hybrid" in builder_turn_call["input"]
+    assert "Document outline for notes.txt" in builder_turn_call["input"]
 
 
 def test_provisioning_is_idempotent_on_retry(
@@ -190,6 +260,9 @@ def test_provisioning_is_idempotent_on_retry(
     assert len(fake_sarvam.calls_of("upload_document")) == 1
     assert len(fake_sarvam.calls_of("apply_agent")) == 2
     assert len(fake_sarvam.calls_of("create_tutor_session")) == 1
+    assert len(fake_sarvam.calls_of("create_builder_session")) == 1
+    assert len(fake_sarvam.calls_of("run_structured_turn")) == 1
+    assert len(fake_sarvam.calls_of("get_parsed_markdown")) == 1
 
     db = session_factory()
     sessions = db.scalars(
@@ -199,7 +272,11 @@ def test_provisioning_is_idempotent_on_retry(
     ).all()
     assert len(sessions) == 1
     workspace = db.get(Workspace, uuid.UUID(workspace_id))
-    assert workspace.status == "provisioned"
+    assert workspace.status == "ready"
+    assert workspace.graph_version == 1
+    assert len(workspace.nodes) == 5
+    assert len(workspace.map_events) == 1
+    assert len(workspace.messages) == 1
     db.close()
 
 

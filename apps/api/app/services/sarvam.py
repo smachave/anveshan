@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import base64
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 from sarvam_managed_agents import (
     AgentSpec,
     DocumentInfo,
@@ -18,6 +21,9 @@ from sarvam_managed_agents import (
 from sarvamai import SarvamAI
 
 from app.schemas.map import MapPatch
+from app.services.citations import dedupe_citations
+
+logger = logging.getLogger(__name__)
 
 BUILDER_INSTRUCTIONS = """You are the Anveshan builder agent.
 
@@ -112,6 +118,26 @@ def build_tutor_spec(
     )
 
 
+@dataclass
+class StructuredTurnResult:
+    """Structured-output turn result collected from stream events and turns.get()."""
+
+    structured_output: Any | None
+    citations: list[dict[str, Any]] = field(default_factory=list)
+    output_errors: list[str] | None = None
+    output_skipped: str | None = None
+    output_note: str | None = None
+    response_id: str | None = None
+    text: str = ""
+    turn_limit: dict[str, Any] | None = None
+
+
+def _as_dict_list(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
 class SarvamService:
     """Thin wrapper around the Sarvam Managed Agents and SarvamAI SDKs.
 
@@ -179,6 +205,18 @@ class SarvamService:
             raise SarvamServiceError(info.error or f"Document {filename} failed processing")
         return info
 
+    def get_parsed_markdown(self, kb_id: str, file_id: str) -> str:
+        """Fetch the parsed markdown for a KB file via its signed URL."""
+        parsed = self.client.knowledge_bases.files.markdown(kb_id, file_id)
+        url = getattr(parsed, "url", None)
+        if url is None and isinstance(parsed, dict):
+            url = parsed.get("url")
+        if not isinstance(url, str) or not url:
+            raise SarvamServiceError("Parsed markdown response contained no URL")
+        response = httpx.get(url, follow_redirects=True, timeout=60.0)
+        response.raise_for_status()
+        return response.text
+
     # --- Agents ----------------------------------------------------------
 
     def apply_agent(self, spec: AgentSpec, *, publish_bindings: bool = False) -> Any:
@@ -193,7 +231,7 @@ class SarvamService:
 
     # --- Sessions and turns ---------------------------------------------
 
-    def create_tutor_session(
+    def create_session(
         self,
         *,
         agent_id: str,
@@ -210,6 +248,40 @@ class SarvamService:
             idempotency_key=idempotency_key,
         )
         return session.id
+
+    def create_tutor_session(
+        self,
+        *,
+        agent_id: str,
+        title: str,
+        end_user_id: str,
+        metadata: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+    ) -> str:
+        return self.create_session(
+            agent_id=agent_id,
+            title=title,
+            end_user_id=end_user_id,
+            metadata=metadata,
+            idempotency_key=idempotency_key,
+        )
+
+    def create_builder_session(
+        self,
+        *,
+        agent_id: str,
+        title: str,
+        end_user_id: str,
+        metadata: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+    ) -> str:
+        return self.create_session(
+            agent_id=agent_id,
+            title=title,
+            end_user_id=end_user_id,
+            metadata=metadata,
+            idempotency_key=idempotency_key,
+        )
 
     def delete_session(self, session_id: str) -> None:
         self.client.agents.sessions.delete(session_id)
@@ -230,6 +302,111 @@ class SarvamService:
     def get_turn(self, session_id: str, response_id: str) -> Any:
         session = self.get_session(session_id)
         return session.turns.get(response_id)
+
+    def run_structured_turn(self, session_id: str, input_text: str) -> StructuredTurnResult:
+        """Run a builder turn and collect structured output plus all citations.
+
+        Citations are collected from ``data-citations`` events,
+        ``data-output.data.citations``, and ``turns.get().output_citations``.
+        """
+        citations: list[dict[str, Any]] = []
+        stream_output: Any | None = None
+        stream_skipped: str | None = None
+        stream_errors: list[str] | None = None
+        stream_note: str | None = None
+        turn_limit: dict[str, Any] | None = None
+        text_parts: list[str] = []
+        response_id: str | None = None
+
+        with self.stream_turn(session_id, input_text) as stream:
+            for event in stream:
+                payload = dict(event) if not isinstance(event, dict) else event
+                kind = payload.get("type")
+                data = payload.get("data")
+                if not isinstance(data, dict):
+                    data = {}
+                if kind == "data-citations":
+                    citations.extend(_as_dict_list(data.get("citations")))
+                elif kind == "data-output":
+                    citations.extend(_as_dict_list(data.get("citations")))
+                    if data.get("output") is not None:
+                        stream_output = data.get("output")
+                    if data.get("skipped"):
+                        stream_skipped = str(data.get("skipped"))
+                    if data.get("note"):
+                        stream_note = str(data.get("note"))
+                elif kind == "data-output-error":
+                    errors = data.get("errors") or []
+                    if isinstance(errors, str):
+                        errors = [errors]
+                    stream_errors = [str(error) for error in errors]
+                    if data.get("note"):
+                        stream_note = str(data.get("note"))
+                elif kind == "data-turn-limit":
+                    turn_limit = {
+                        "kind": data.get("kind"),
+                        "limit": data.get("limit"),
+                        "value": data.get("value"),
+                    }
+                elif kind == "error":
+                    stream_errors = [
+                        str(
+                            payload.get("errorText")
+                            or payload.get("message")
+                            or "Builder turn failed"
+                        )
+                    ]
+                elif kind == "text-delta":
+                    text_parts.append(str(payload.get("delta") or ""))
+            response_id = getattr(stream, "response_id", None) or response_id
+
+        turn: Any | None = None
+        if response_id:
+            try:
+                turn = self.get_turn(session_id, response_id)
+            except Exception as exc:  # noqa: BLE001 - stream data is still usable
+                logger.warning(
+                    "Could not read turn %s for session %s: %s",
+                    response_id,
+                    session_id,
+                    exc,
+                )
+
+        structured_output = stream_output
+        output_errors = stream_errors
+        output_skipped = stream_skipped
+        output_note = stream_note
+
+        if turn is not None:
+            turn_output = getattr(turn, "structured_output", None)
+            if turn_output is not None:
+                structured_output = turn_output
+            turn_citations = getattr(turn, "output_citations", None)
+            if isinstance(turn_citations, list):
+                citations.extend(_as_dict_list(turn_citations))
+            turn_errors = getattr(turn, "output_errors", None)
+            if turn_errors:
+                if isinstance(turn_errors, list):
+                    output_errors = [str(error) for error in turn_errors]
+                else:
+                    output_errors = [str(turn_errors)]
+            turn_skipped = getattr(turn, "output_skipped", None)
+            if turn_skipped:
+                output_skipped = str(turn_skipped)
+            turn_note = getattr(turn, "output_note", None)
+            if turn_note:
+                output_note = str(turn_note)
+
+        return StructuredTurnResult(
+            structured_output=structured_output,
+            citations=dedupe_citations(citations),
+            output_errors=output_errors,
+            output_skipped=output_skipped,
+            output_note=output_note,
+            response_id=response_id,
+            text="".join(text_parts),
+            turn_limit=turn_limit,
+        )
 
     # --- Voice -----------------------------------------------------------
 

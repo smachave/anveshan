@@ -1,4 +1,5 @@
 import type {
+  JobEnqueuedResponse,
   Workspace,
   WorkspaceCreateResponse,
   WorkspaceSnapshot,
@@ -71,4 +72,10 @@ export function updateWorkspace(
 
 export function deleteWorkspace(id: string): Promise<void> {
   return request<void>(`/workspaces/${id}`, { method: 'DELETE' })
+}
+
+export function retryWorkspace(id: string): Promise<JobEnqueuedResponse> {
+  return request<JobEnqueuedResponse>(`/workspaces/${id}/retry`, {
+    method: 'POST',
+  })
 }

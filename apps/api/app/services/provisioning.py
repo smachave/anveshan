@@ -17,6 +17,7 @@ from app.models import (
     utcnow,
 )
 from app.services.jobs import UnrecoverableJobError
+from app.services.map_builder import build_outline, generate_initial_map
 from app.services.sarvam import (
     SarvamService,
     build_builder_spec,
@@ -33,6 +34,38 @@ def _short_id(workspace_id: uuid.UUID) -> str:
 
 def _add_event(db: Session, workspace_id: uuid.UUID, event_type: str, message: str) -> None:
     db.add(WorkspaceEvent(workspace_id=workspace_id, type=event_type, message=message))
+
+
+def _maybe_fetch_outline(
+    db: Session,
+    workspace: Workspace,
+    document: Document,
+    sarvam: SarvamService,
+) -> None:
+    """Fetch parsed markdown and store a compact outline; never fail the job."""
+    if (
+        document.parsed_outline is not None
+        or not document.sarvam_file_id
+        or not workspace.kb_id
+    ):
+        return
+    try:
+        markdown = sarvam.get_parsed_markdown(
+            workspace.kb_id, document.sarvam_file_id
+        )
+        outline, truncated = build_outline(markdown)
+        if outline:
+            document.parsed_outline = {
+                "text": outline,
+                "char_count": len(outline),
+                "truncated": truncated,
+            }
+            document.updated_at = utcnow()
+            db.commit()
+    except Exception as exc:  # noqa: BLE001 - outline is best-effort
+        logger.warning(
+            "Failed to fetch parsed outline for %s: %s", document.filename, exc
+        )
 
 
 def _ensure_agent(
@@ -117,6 +150,7 @@ def bootstrap_workspace(
 
         for document in documents:
             if document.sarvam_file_id and document.status == "ready":
+                _maybe_fetch_outline(db, workspace, document, sarvam)
                 continue
             try:
                 data = storage.read(document.storage_key)
@@ -168,6 +202,7 @@ def bootstrap_workspace(
                 f"Added {document.filename} to the knowledge base",
             )
             db.commit()
+            _maybe_fetch_outline(db, workspace, document, sarvam)
 
     web_search = workspace.mode in ("web", "hybrid")
     kb_id = workspace.kb_id
@@ -236,6 +271,11 @@ def bootstrap_workspace(
     _add_event(db, workspace.id, "info", "Workspace provisioned")
     db.commit()
 
+    # 6. Generate the initial map (root + 3-6 top-level branches).
+    map_result = generate_initial_map(db, workspace, job, sarvam)
+    _add_event(db, workspace.id, "info", "Initial map created")
+    db.commit()
+
     return {
         "kb_id": workspace.kb_id,
         "builder_agent_id": builder_id,
@@ -243,4 +283,5 @@ def bootstrap_workspace(
         "tutor_agent_id": tutor_id,
         "tutor_version": tutor_version,
         "tutor_session_id": active_session.session_id,
+        **map_result,
     }

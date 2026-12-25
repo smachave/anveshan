@@ -6,6 +6,18 @@ import StatusBadge from '../components/StatusBadge'
 import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
 import type { Workspace } from '../types'
 
+function formatUpdatedAt(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return value
+  }
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
 export default function LibraryPage() {
   const navigate = useNavigate()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
@@ -110,7 +122,14 @@ export default function LibraryPage() {
                     {LANGUAGE_BY_CODE[workspace.language_code]?.name ??
                       workspace.language_code}
                   </span>
+                  <span>
+                    {workspace.node_count}{' '}
+                    {workspace.node_count === 1 ? 'node' : 'nodes'}
+                  </span>
                 </div>
+                <p className="mt-3 text-xs text-stone-400">
+                  Updated {formatUpdatedAt(workspace.updated_at)}
+                </p>
               </Link>
             </li>
           ))}

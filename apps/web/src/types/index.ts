@@ -28,6 +28,7 @@ export interface Workspace {
   error_message: string | null
   created_at: string
   updated_at: string
+  node_count: number
 }
 
 export interface DocumentRecord {
@@ -44,6 +45,49 @@ export interface DocumentRecord {
   error_message: string | null
   created_at: string
   updated_at: string
+}
+
+export interface NodeRecord {
+  id: string
+  workspace_id: string
+  parent_id: string | null
+  title: string
+  title_normalized: string
+  hook: string
+  explanation: string | null
+  key_points: string[]
+  suggested_questions: string[]
+  depth: number
+  sort_order: number
+  origin: string
+  explored_at: string | null
+  created_by_job_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SourceRecord {
+  id: string
+  workspace_id: string
+  node_id: string | null
+  kind: 'document' | 'web' | string
+  title: string
+  url: string | null
+  document_id: string | null
+  location: string | null
+  quote: string | null
+  verified: boolean
+  created_at: string
+}
+
+export interface MessageRecord {
+  id: string
+  workspace_id: string
+  node_id: string | null
+  role: 'user' | 'assistant' | 'system' | string
+  content: string
+  citations: unknown[]
+  created_at: string
 }
 
 export interface JobRecord {
@@ -86,8 +130,9 @@ export interface SarvamSessionRecord {
 export interface WorkspaceSnapshot {
   workspace: Workspace
   documents: DocumentRecord[]
-  nodes: unknown[]
-  messages: unknown[]
+  nodes: NodeRecord[]
+  sources: SourceRecord[]
+  messages: MessageRecord[]
   active_job: JobRecord | null
   notices: WorkspaceEventRecord[]
   session: SarvamSessionRecord | null
@@ -95,5 +140,9 @@ export interface WorkspaceSnapshot {
 
 export interface WorkspaceCreateResponse {
   workspace_id: string
+  job_id: string
+}
+
+export interface JobEnqueuedResponse {
   job_id: string
 }

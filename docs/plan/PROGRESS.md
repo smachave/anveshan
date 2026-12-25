@@ -2,9 +2,9 @@
 
 ## Current status
 
-- **Phase:** Phase 1 — Foundation (complete)
+- **Phase:** Phase 2 — Ingestion and Initial Map (complete)
 - **Plan files written:** 2026-12-25
-- **Next step:** Start Phase 2 in a fresh session. Read `00-overview.md`, `PROGRESS.md`, `03-phase-2-ingestion-initial-map.md`, and `phase-0-findings.md`.
+- **Next step:** Start Phase 3 in a fresh session. Read `00-overview.md`, `PROGRESS.md`, `04-phase-3-expansion-followups.md`, and `phase-0-findings.md`.
 
 ## Completed
 
@@ -42,6 +42,21 @@
 - Tests: 26 backend tests pass (auth scoping, job claiming/retries, storage, workspace validation for all modes, provisioning with mocked Sarvam for document/web/hybrid + idempotency + failures, Sarvam wrapper); 9 frontend tests pass; `npm run build` passes.
 - Live verification: API + worker + Vite UI ran against real Sarvam; document, web-only, and hybrid workspaces all reached `provisioned` with expected KB/agent/session IDs; a document workspace was created through the browser UI and reached `provisioned`; cookie isolation verified; all created Sarvam resources and DB rows cleaned up via `DELETE /api/workspaces/{id}`.
 
+### Phase 2 — Ingestion and Initial Map
+
+- `MapPatch` schema (`SourceRef`, `ChildBranch`, `RootInfo`, `MapPatch`) with `extra="forbid"` and length limits; SDK `output_schema(MapPatch)` validates it under the server's allowed-keyword/16 KB rules (test asserts < 16 KB).
+- `validate_initial_patch` enforces `action="initial"`, null `target_node_id`/`target_explanation`, present `root`, empty `key_points`, 3–6 children; normalizes whitespace, drops duplicate child titles (case-insensitive) and children matching the root title, and normalizes suggested questions/source refs.
+- Document outline: `SarvamService.get_parsed_markdown` calls `knowledge_bases.files.markdown(kb_id, file_id)` and fetches the signed URL; `build_outline` keeps headings + first sentence per section, capped at 10,000 chars; stored in `documents.parsed_outline` as `{text, char_count, truncated}`. Failures are logged and the job continues with the KB alone.
+- Initial map generation in `bootstrap_workspace`: sets `building_map`, creates a fresh builder session, builds the initial prompt (title, mode, target language, user prompt, document filenames/outlines, mode-specific source instructions, no explanations/grandchildren), calls `run_structured_turn`, validates, and persists atomically: root (`depth=0`, `origin=root`), 3–6 children (`depth=1`, origin based on mode/citations), verified sources on root and each branch, `map_events` (`initial_map`), assistant guide message, `graph_version=1`, status `ready`. Builder session is deleted best-effort after the turn.
+- `SarvamService.run_structured_turn` collects structured output from stream `data-output` and `turns.get().structured_output`, and citations from `data-citations` events, `data-output.data.citations`, and `turns.get().output_citations`; reports `output_errors`, `output_skipped`, `output_note`, and `data-turn-limit`.
+- Citation normalization: web if a valid http(s) URL is present (malformed URLs dropped), document otherwise; matches documents by `fileId`/`docId`/path/filename; document source title uses the matched uploaded filename (fixes generic `content.md` labels); location stores page/anchor; quote stores snippet. Sources are attached to root and each branch (MVP), `verified=true`.
+- Added `nodes.suggested_questions` JSONB column (Alembic migration `1e0e30688b33`, applied to Neon `dev`) so each node persists its suggested questions.
+- Snapshot now includes `sources` and `node_count`; `GET /api/workspaces` includes `node_count`; added `POST /api/workspaces/{id}/retry` (202, re-enqueues `bootstrap_workspace` for `error`/legacy `provisioned` workspaces; 409 if an active job exists; 400 otherwise).
+- Frontend: React Flow canvas (`@xyflow/react` + `dagre`) with custom root/branch `MindMapNode` (title, hook, source count, explored badge, disabled Explore button), left-to-right layout, `fitView`, `Controls`, `MiniMap`, `Background`; `WorkspaceHeader` (title, status, mode, language selector via PATCH, explored/total, disabled Add source/Recap); `GuidePanel` (workspace overview or selected node title/hook/suggested questions, explanation/key-points placeholder, sources); `WorkspacePage` polling every 1.5s while queued/provisioning/ingesting/building_map, loading messages (“Reading your document…”, “Building your starting map…”, “Researching the topic…”), error/retry, empty state, reload restore; `LibraryPage` cards show node count and last updated.
+- Tests: 48 backend tests pass (initial patch validation, outline, citation normalization, initial map persistence, failed/invalid/skipped builder leaves no partial nodes, retry then success, outline failure fallback, retry endpoint, structured turn citation collection, parsed markdown fetch); 12 frontend tests pass (canvas renders root/branches, selection updates guide panel, loading/polling, reload restore, error/retry, empty state); `npm run build` passes.
+- Live E2E (real Sarvam + Neon dev + worker): document, web-only, and hybrid all reached `ready`; document total 30.15s (builder 8.28s, 5 nodes, 4 branches, 25 sources), web total 22.07s (builder 11.99s, 7 nodes, 6 branches, 112 sources), hybrid total 38.01s (builder 20.68s, 6 nodes, 5 branches, 102 sources, both document and web sources/origins). All maps max depth 1 (no grandchildren), branches had title/hook/suggested questions, reload returned the same map, and cleanup returned 204 for all three workspaces.
+- Live citation/API findings: `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` for both TXT and PDF files (with and without `agent_id`), so `parsed_outline` stayed null and the builder used the KB alone; document-mode `data-output.data.citations` were `kb-tree` entries with label `content.md` and path `<filename>/content.md` (normalized to the uploaded filename); web citations arrived in `data-citations`; hybrid had both KB and web citations; `turns.get().output_citations` remained null for web/hybrid.
+
 ## Locked decisions
 
 | Decision | Value |
@@ -62,7 +77,13 @@
 | TTS speakers | 11-language defaults in `00-overview.md` / `phase-0-findings.md` |
 | DB driver | Sync SQLAlchemy 2.0 + `psycopg` v3 (`postgresql+psycopg://`); API uses pooled URL, Alembic/worker use direct URL |
 | Worker | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`, 1s poll, retry backoff, SIGTERM graceful stop |
-| Phase 1 terminal status | `provisioned` (Phase 2 will add `ready` after initial map generation) |
+| Phase 1 terminal status | `provisioned` (Phase 2 adds `ready` after initial map generation) |
+| Phase 2 terminal status | `ready` (map generated); `provisioned` is legacy/retryable |
+| Node suggested questions | Persisted in `nodes.suggested_questions` JSONB (migration `1e0e30688b33`) |
+| Initial map sources | All verified turn citations attached to root and each branch (MVP) |
+| Builder sessions | Fresh session per attempt, deleted best-effort after the turn (not stored in `sarvam_sessions`) |
+| Retry | `POST /api/workspaces/{id}/retry` re-enqueues `bootstrap_workspace` for `error`/`provisioned` workspaces |
+| Parsed outline shape | `documents.parsed_outline = {text, char_count, truncated}` |
 | Test DB | Isolated `anveshan_test` schema on Neon `dev`, created/dropped per pytest session |
 
 ## Open questions / risks
@@ -72,8 +93,10 @@
 - `turns.get().output_citations` is not populated for non-structured tutor/web/hybrid turns; collect citations from `data-citations` events and `data-output.data.citations`.
 - Are Vercel Daemons available on the account/plan? If not, use Vercel Queues push mode or synchronous generation.
 - Vercel Services and Daemons are beta; verify exact config in Phase 5.
-- Phase 1 worker only handles `bootstrap_workspace`; other job types fail as unrecoverable until later phases register handlers.
-- Workspace page polling stops on `provisioned`, `ready`, or `error`; Phase 2 should keep `ready` as the terminal success state once initial map generation is added.
+- Worker currently handles `bootstrap_workspace`; Phase 3 adds `expand_node`, Phase 4 adds `add_document`/`recap`.
+- Workspace page polling stops on `ready`, `error`, or legacy `provisioned`; `ready` is the terminal success state.
+- Sarvam `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` live for TXT and PDF (with/without `agent_id`); outline fetch logs a warning and continues with the KB alone. Revisit if Sarvam enables/fixes the parsed-markdown endpoint.
+- Document-mode structured citations arrive as `kb-tree` with generic label `content.md`; normalization maps them to the uploaded document filename. Watch citation shapes during Phase 3 expansion.
 - Voice wrapper methods (`transcribe`, `speak`) are implemented in `services/sarvam.py`; voice HTTP endpoints arrive in Phase 4.
 - `sarvamai` 0.1.52 still lacks newer speaker IDs in its type literals; runtime accepts them (upgrade to 0.1.53+ when available).
 
@@ -83,7 +106,7 @@
 |---|---|---|
 | 0 | `01-phase-0-sarvam-spike.md` | Complete |
 | 1 | `02-phase-1-foundation.md` | Complete |
-| 2 | `03-phase-2-ingestion-initial-map.md` | Not started |
+| 2 | `03-phase-2-ingestion-initial-map.md` | Complete |
 | 3 | `04-phase-3-expansion-followups.md` | Not started |
 | 4 | `05-phase-4-tutor-voice.md` | Not started |
 | 5 | `06-phase-5-polish-deploy.md` | Not started |
@@ -132,6 +155,18 @@
 - Known issues: Phase 1 worker only handles `bootstrap_workspace`; voice endpoints not exposed yet; `sarvamai` 0.1.52 type literals lag newer speaker IDs.
 - Files changed: `README.md`, `.gitignore`, `apps/api/**`, `apps/web/**`, `docs/plan/PROGRESS.md`.
 - Next: Phase 2 — ingestion and initial map generation + React Flow.
+
+### 2026-12-25 — Phase 2 implementation
+
+- Implemented initial map generation end-to-end: `MapPatch` schema/validator, document outline fetch + builder, structured turn citation collection, atomic persistence (root, children, sources, map event, guide message, `graph_version=1`, `ready`), retry handling, and no partial nodes on failure.
+- Added `nodes.suggested_questions` JSONB column via Alembic migration `1e0e30688b33` (applied to Neon `dev`).
+- API: snapshot includes `sources` and `node_count`; workspace list includes `node_count`; added `POST /api/workspaces/{id}/retry`.
+- Frontend: React Flow canvas (`@xyflow/react` + `dagre`), custom `MindMapNode`, `WorkspaceHeader`, `GuidePanel`, workspace loading/error/retry/empty states, library node counts and updated dates.
+- Tests: 48 backend passed; 12 frontend passed; `npm run build` passed.
+- Live E2E: document/web/hybrid all reached `ready` (builder latency 8.28s / 11.99s / 20.68s; total 30.15s / 22.07s / 38.01s); 5 / 7 / 6 nodes, max depth 1, sources 25 / 112 / 102; reload restored same map; cleanup 204.
+- Known issue: `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` live for TXT/PDF, so `parsed_outline` stayed null and the builder used the KB alone. Document `kb-tree` citations use label `content.md`; normalization now uses the matched uploaded filename.
+- Files changed: `apps/api/app/models/node.py`, `apps/api/app/schemas/map.py`, `apps/api/app/schemas/workspace.py`, `apps/api/app/services/citations.py` (new), `apps/api/app/services/map_builder.py` (new), `apps/api/app/services/sarvam.py`, `apps/api/app/services/provisioning.py`, `apps/api/app/routers/workspaces.py`, `apps/api/alembic/versions/1e0e30688b33_add_suggested_questions_to_nodes.py` (new), `apps/api/tests/fakes.py`, `apps/api/tests/test_provisioning.py`, `apps/api/tests/test_sarvam_wrapper.py`, `apps/api/tests/test_map_builder.py` (new), `apps/web/package.json`, `apps/web/package-lock.json`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/MindMapNode.tsx` (new), `apps/web/src/components/MindMapCanvas.tsx` (new), `apps/web/src/components/WorkspaceHeader.tsx` (new), `apps/web/src/components/GuidePanel.tsx` (new), `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/LibraryPage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `apps/web/src/pages/LibraryPage.test.tsx`, `apps/web/src/test/setup.ts`, `README.md`, `docs/plan/PROGRESS.md`.
+- Next: Phase 3 — branch expansion and follow-ups.
 
 ## How to update this file
 

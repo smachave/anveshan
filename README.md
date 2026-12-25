@@ -6,7 +6,7 @@ A step-by-step mind-map tutor that helps people read more and remember what they
 
 ## Current status
 
-Phase 1 (Foundation) is complete: FastAPI API, Neon Postgres schema, anonymous cookie auth, local storage, Postgres-backed job worker, Sarvam provisioning, and the React/Vite library + workspace pages. Mind map generation arrives in Phase 2.
+Phase 2 (Ingestion and Initial Map) is complete: document outline fetching, builder-driven initial map generation, server-side `MapPatch` validation, atomic persistence of nodes/sources/map events/guide messages, and a React Flow mind-map canvas with a guide panel. Document, web-only, and hybrid workspaces reach `ready` with a root and 3–6 top-level branches.
 
 See `docs/plan/00-overview.md` for the full architecture and `docs/plan/PROGRESS.md` for the current state.
 
@@ -100,15 +100,16 @@ npm test
 npm run build
 ```
 
-## Phase 1 API endpoints
+## API endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Health check |
 | `POST` | `/api/workspaces` | Create workspace (multipart: `mode`, `language_code`, `title?`, `prompt?`, `file?`) |
-| `GET` | `/api/workspaces` | List current user's workspaces |
-| `GET` | `/api/workspaces/{id}` | Snapshot: workspace, documents, nodes, messages, active job, notices, session |
+| `GET` | `/api/workspaces` | List current user's workspaces (includes `node_count`) |
+| `GET` | `/api/workspaces/{id}` | Snapshot: workspace, documents, nodes, sources, messages, active job, notices, session |
 | `PATCH` | `/api/workspaces/{id}` | Update title, language_code, tts_speaker |
+| `POST` | `/api/workspaces/{id}/retry` | Re-enqueue `bootstrap_workspace` for an `error` or legacy `provisioned` workspace |
 | `DELETE` | `/api/workspaces/{id}` | Delete Sarvam resources, stored files, and DB rows |
 | `POST` | `/api/workspaces/{id}/documents` | Stub (`501`, Phase 4) |
 | `POST` | `/api/workspaces/{id}/expand` | Stub (`501`, Phase 3) |
@@ -119,3 +120,5 @@ npm run build
 - Auth is an anonymous signed cookie (`anveshan_session`); every workspace query is scoped to the current user.
 - Supported content/voice languages: `en-IN`, `hi-IN`, `bn-IN`, `kn-IN`, `ml-IN`, `ta-IN`, `mr-IN`, `te-IN`, `pa-IN`, `gu-IN`, `od-IN`.
 - Uploaded files are stored locally under `UPLOAD_DIR` in development. Vercel Blob support is added in Phase 5.
+- Initial map generation uses the workspace builder agent with the `MapPatch` schema; invalid or failed patches never create partial nodes.
+- The workspace page polls while a workspace is `queued`, `provisioning`, `ingesting`, or `building_map`, then renders the map when `ready`.

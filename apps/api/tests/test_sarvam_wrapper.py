@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 from types import SimpleNamespace
 
+import pytest
+
 from app.schemas.map import MapPatch
-from app.services.sarvam import SarvamService, build_builder_spec, build_tutor_spec
+from app.services.sarvam import (
+    SarvamService,
+    SarvamServiceError,
+    build_builder_spec,
+    build_tutor_spec,
+)
 
 
 def test_agent_specs_match_plan():
@@ -37,10 +45,21 @@ def test_agent_specs_match_plan():
     assert tutor.limits.max_tokens_per_turn == 30000
 
 
+class _FakeFiles:
+    def __init__(self):
+        self.markdown_calls = []
+        self.parsed_url = "https://signed.example/parsed.md"
+
+    def markdown(self, collection_id, file_id):
+        self.markdown_calls.append((collection_id, file_id))
+        return SimpleNamespace(url=self.parsed_url)
+
+
 class _FakeKB:
     def __init__(self):
         self.created = []
         self.deleted = []
+        self.files = _FakeFiles()
 
     def create(self, *, name, description=None):
         self.created.append((name, description))
@@ -67,10 +86,45 @@ class _FakeAgents:
         return SimpleNamespace(id=agent_id, live_version=2)
 
 
+class _FakeStream:
+    def __init__(self, events):
+        self._events = events
+        self.response_id = "resp-1"
+        self.last_event_id = "evt-1"
+
+    def __iter__(self):
+        return iter(self._events)
+
+
+class _FakeTurns:
+    def __init__(self):
+        self.events = []
+        self.stream_inputs = []
+        self.get_calls = []
+        self.turn = SimpleNamespace(
+            structured_output=None,
+            output_citations=None,
+            output_errors=None,
+            output_skipped=None,
+            output_note=None,
+        )
+
+    @contextmanager
+    def stream(self, *, input):
+        self.stream_inputs.append(input)
+        yield _FakeStream(self.events)
+
+    def get(self, response_id):
+        self.get_calls.append(response_id)
+        return self.turn
+
+
 class _FakeSessions:
     def __init__(self):
         self.created = []
         self.deleted = []
+        self.turns = _FakeTurns()
+        self.session = SimpleNamespace(turns=self.turns)
 
     def create(self, **kwargs):
         self.created.append(kwargs)
@@ -78,6 +132,9 @@ class _FakeSessions:
 
     def delete(self, session_id):
         self.deleted.append(session_id)
+
+    def get(self, session_id):
+        return self.session
 
 
 class _FakeManagedClient:
@@ -145,3 +202,139 @@ def test_sarvam_service_delegates_to_clients():
     assert audio == b"RIFFfake"
     assert ai.convert_kwargs["model"] == "bulbul:v4-flash"
     assert ai.convert_kwargs["speaker"] == "aparna_en_edtech"
+
+
+def test_sarvam_service_creates_builder_session_and_fetches_parsed_markdown(
+    monkeypatch,
+):
+    managed = _FakeManagedClient()
+    service = SarvamService("test-key", managed_client=managed)
+
+    session_id = service.create_builder_session(
+        agent_id="agent-fake",
+        title="Initial map",
+        end_user_id="user-1",
+        metadata={"workspace_id": "ws-1", "role": "builder"},
+        idempotency_key="key-builder",
+    )
+    assert session_id == "session-fake"
+    assert managed.agents.sessions.created[0]["metadata"] == {
+        "workspace_id": "ws-1",
+        "role": "builder",
+    }
+
+    class _Response:
+        text = "# Parsed\n\nFirst sentence."
+
+        def raise_for_status(self):
+            return None
+
+    fetched_urls = []
+
+    def fake_get(url, **kwargs):
+        fetched_urls.append((url, kwargs))
+        return _Response()
+
+    monkeypatch.setattr("app.services.sarvam.httpx.get", fake_get)
+    markdown = service.get_parsed_markdown("kb-fake", "file-fake")
+    assert markdown == "# Parsed\n\nFirst sentence."
+    assert managed.knowledge_bases.files.markdown_calls == [("kb-fake", "file-fake")]
+    assert fetched_urls[0][0] == "https://signed.example/parsed.md"
+    assert fetched_urls[0][1]["follow_redirects"] is True
+
+    managed.knowledge_bases.files.parsed_url = None
+    with pytest.raises(SarvamServiceError, match="no URL"):
+        service.get_parsed_markdown("kb-fake", "file-fake")
+
+
+def test_run_structured_turn_collects_citations_from_events_and_turn():
+    managed = _FakeManagedClient()
+    service = SarvamService("test-key", managed_client=managed)
+    turns = managed.agents.sessions.turns
+    turns.events = [
+        {
+            "type": "data-citations",
+            "data": {
+                "citations": [
+                    {"cite_id": "c1", "type": "kb", "label": "notes.txt"}
+                ]
+            },
+        },
+        {
+            "type": "data-output",
+            "data": {
+                "output": {"action": "initial"},
+                "citations": [
+                    {
+                        "cite_id": "c2",
+                        "type": "web",
+                        "url": "https://example.com",
+                        "title": "Example",
+                    }
+                ],
+            },
+        },
+        {"type": "text-delta", "delta": "hello"},
+        {"type": "text-delta", "delta": " world"},
+    ]
+    turns.turn = SimpleNamespace(
+        structured_output={"action": "initial", "root": {"title": "T"}},
+        output_citations=[
+            {"cite_id": "c3", "type": "kb", "label": "other.txt"},
+            {"cite_id": "c1", "type": "kb", "label": "notes.txt"},
+        ],
+        output_errors=None,
+        output_skipped=None,
+        output_note=None,
+    )
+
+    result = service.run_structured_turn("session-fake", "build the map")
+    assert result.structured_output == {
+        "action": "initial",
+        "root": {"title": "T"},
+    }
+    assert [citation["cite_id"] for citation in result.citations] == [
+        "c1",
+        "c2",
+        "c3",
+    ]
+    assert result.text == "hello world"
+    assert result.response_id == "resp-1"
+    assert turns.stream_inputs == ["build the map"]
+    assert turns.get_calls == ["resp-1"]
+    assert result.output_errors is None
+    assert result.output_skipped is None
+
+
+def test_run_structured_turn_reports_output_errors_and_skipped():
+    managed = _FakeManagedClient()
+    service = SarvamService("test-key", managed_client=managed)
+    turns = managed.agents.sessions.turns
+    turns.events = [
+        {
+            "type": "data-output-error",
+            "data": {"errors": ["bad field"], "rawText": "{}"},
+        }
+    ]
+    result = service.run_structured_turn("session-fake", "prompt")
+    assert result.structured_output is None
+    assert result.output_errors == ["bad field"]
+
+    turns.events = [
+        {
+            "type": "data-output",
+            "data": {"output": None, "skipped": "limit"},
+        },
+        {
+            "type": "data-turn-limit",
+            "data": {"kind": "tokens", "limit": "max_tokens_per_turn", "value": 40000},
+        },
+    ]
+    result = service.run_structured_turn("session-fake", "prompt")
+    assert result.structured_output is None
+    assert result.output_skipped == "limit"
+    assert result.turn_limit == {
+        "kind": "tokens",
+        "limit": "max_tokens_per_turn",
+        "value": 40000,
+    }

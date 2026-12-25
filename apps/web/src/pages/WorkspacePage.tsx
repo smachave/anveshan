@@ -1,22 +1,68 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getWorkspace } from '../api/client'
-import StatusBadge from '../components/StatusBadge'
-import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
-import type { WorkspaceSnapshot, WorkspaceStatus } from '../types'
+import { getWorkspace, retryWorkspace, updateWorkspace } from '../api/client'
+import GuidePanel from '../components/GuidePanel'
+import MindMapCanvas from '../components/MindMapCanvas'
+import WorkspaceHeader from '../components/WorkspaceHeader'
+import type { Workspace, WorkspaceSnapshot, WorkspaceStatus } from '../types'
 
-const TERMINAL_STATUSES: WorkspaceStatus[] = ['provisioned', 'ready', 'error']
+const POLLING_STATUSES: WorkspaceStatus[] = [
+  'queued',
+  'provisioning',
+  'ingesting',
+  'building_map',
+]
 
-const PROGRESS_MESSAGES: Record<string, string> = {
-  queued: 'Queued — waiting for the worker to pick up this workspace.',
-  provisioning:
-    'Provisioning — creating the knowledge base, builder agent, tutor agent, and tutor session…',
-  provisioned:
-    'Provisioned — the knowledge base and agents are ready. Mind map generation arrives in Phase 2.',
-  ingesting: 'Ingesting — preparing your document…',
-  building_map: 'Building your mind map…',
-  ready: 'Ready — your mind map is available.',
-  error: 'Provisioning failed.',
+function progressMessage(workspace: Workspace): { title: string; detail: string } {
+  switch (workspace.status) {
+    case 'queued':
+      return {
+        title: 'Queued',
+        detail: 'Waiting for the worker to pick up this workspace.',
+      }
+    case 'provisioning':
+      return workspace.mode === 'web'
+        ? {
+            title: 'Researching the topic…',
+            detail: 'Preparing the builder and tutor agents.',
+          }
+        : {
+            title: 'Reading your document…',
+            detail: 'Setting up the knowledge base and agents.',
+          }
+    case 'ingesting':
+      return {
+        title: 'Reading your document…',
+        detail: 'Preparing your document for the map.',
+      }
+    case 'building_map':
+      return workspace.mode === 'web'
+        ? {
+            title: 'Researching the topic…',
+            detail: 'Building your starting map…',
+          }
+        : {
+            title: 'Building your starting map…',
+            detail: 'Surveying your sources and drafting the branches.',
+          }
+    case 'provisioned':
+      return {
+        title: 'Provisioned',
+        detail: 'Map generation has not started yet.',
+      }
+    case 'ready':
+      return {
+        title: 'Ready',
+        detail: 'Your mind map is available.',
+      }
+    case 'error':
+      return {
+        title: 'Something went wrong',
+        detail: workspace.error_message ?? 'The workspace could not be prepared.',
+      }
+    default:
+      return { title: workspace.status, detail: '' }
+  }
 }
 
 export default function WorkspacePage() {
@@ -25,23 +71,11 @@ export default function WorkspacePage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-
-  const load = useCallback(async () => {
-    if (!id) {
-      setError('Workspace not found.')
-      setLoading(false)
-      return
-    }
-    try {
-      const data = await getWorkspace(id)
-      setSnapshot(data)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load workspace.')
-    } finally {
-      setLoading(false)
-    }
-  }, [id])
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  const [retryError, setRetryError] = useState<string | null>(null)
+  const [languageUpdating, setLanguageUpdating] = useState(false)
+  const [languageError, setLanguageError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -59,7 +93,7 @@ export default function WorkspacePage() {
         setSnapshot(data)
         setError(null)
         setLoading(false)
-        if (!TERMINAL_STATUSES.includes(data.workspace.status)) {
+        if (POLLING_STATUSES.includes(data.workspace.status)) {
           timer = setTimeout(poll, 1500)
         }
       } catch (err) {
@@ -80,6 +114,68 @@ export default function WorkspacePage() {
       }
     }
   }, [id, reloadKey])
+
+  useEffect(() => {
+    if (!snapshot || !selectedNodeId) {
+      return
+    }
+    if (!snapshot.nodes.some((node) => node.id === selectedNodeId)) {
+      setSelectedNodeId(null)
+    }
+  }, [snapshot, selectedNodeId])
+
+  async function handleRetry() {
+    if (!id) {
+      return
+    }
+    setRetrying(true)
+    setRetryError(null)
+    try {
+      await retryWorkspace(id)
+      setSnapshot((previous) =>
+        previous
+          ? {
+              ...previous,
+              workspace: {
+                ...previous.workspace,
+                status: 'queued',
+                error_message: null,
+              },
+            }
+          : previous,
+      )
+      setReloadKey((key) => key + 1)
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : 'Could not retry workspace.')
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  async function handleLanguageChange(languageCode: string) {
+    if (!id || !snapshot) {
+      return
+    }
+    setLanguageUpdating(true)
+    setLanguageError(null)
+    try {
+      const updated = await updateWorkspace(id, { language_code: languageCode })
+      setSnapshot((previous) =>
+        previous
+          ? {
+              ...previous,
+              workspace: { ...previous.workspace, ...updated },
+            }
+          : previous,
+      )
+    } catch (err) {
+      setLanguageError(
+        err instanceof Error ? err.message : 'Could not update language.',
+      )
+    } finally {
+      setLanguageUpdating(false)
+    }
+  }
 
   if (loading && !snapshot) {
     return (
@@ -113,155 +209,148 @@ export default function WorkspacePage() {
     return null
   }
 
-  const { workspace, documents, active_job, notices, session } = snapshot
-  const language = LANGUAGE_BY_CODE[workspace.language_code]
+  const { workspace, documents, nodes, sources, active_job, notices } = snapshot
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
+  const isPolling = POLLING_STATUSES.includes(workspace.status)
+  const progress = progressMessage(workspace)
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
         <Link to="/" className="text-sm font-medium text-moss hover:underline">
           ← Back to library
         </Link>
       </div>
 
-      <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold text-ink">{workspace.title}</h1>
-            {workspace.description && (
-              <p className="mt-1 max-w-2xl text-sm text-stone-600">
-                {workspace.description}
-              </p>
-            )}
-          </div>
-          <StatusBadge status={workspace.status} testId="workspace-status" />
-        </div>
+      <WorkspaceHeader
+        workspace={workspace}
+        nodes={nodes}
+        onLanguageChange={(code) => void handleLanguageChange(code)}
+        languageUpdating={languageUpdating}
+        languageError={languageError}
+      />
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-stone-600">
-          <span className="rounded-full bg-stone-100 px-2.5 py-1 font-medium text-stone-700">
-            {MODE_LABELS[workspace.mode] ?? workspace.mode}
-          </span>
-          <span className="rounded-full bg-stone-100 px-2.5 py-1">
-            {language ? `${language.name} (${language.code})` : workspace.language_code}
-          </span>
-          {workspace.tts_speaker && (
-            <span className="rounded-full bg-stone-100 px-2.5 py-1">
-              Voice: {workspace.tts_speaker}
-            </span>
-          )}
-        </div>
-
-        <div
-          className={`mt-5 rounded-xl border px-4 py-3 text-sm ${
-            workspace.status === 'error'
-              ? 'border-red-200 bg-red-50 text-red-700'
-              : workspace.status === 'provisioned' || workspace.status === 'ready'
-                ? 'border-green-200 bg-leaf text-moss'
-                : 'border-amber-200 bg-amber-50 text-amber-800'
-          }`}
+      {isPolling && (
+        <section
+          className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-900"
+          aria-live="polite"
         >
-          <p>{PROGRESS_MESSAGES[workspace.status] ?? `Status: ${workspace.status}`}</p>
-          {workspace.status === 'error' && (
-            <div className="mt-2 space-y-1">
-              {workspace.error_message && <p>{workspace.error_message}</p>}
-              <p className="text-xs">
-                Check your Sarvam configuration and worker logs, then create the workspace
-                again.
+          <div className="flex items-start gap-3">
+            <span
+              className="mt-0.5 inline-block h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-amber-300 border-t-amber-800"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="text-base font-semibold" role="status">
+                {progress.title}
               </p>
+              <p className="mt-1 text-sm text-amber-800">{progress.detail}</p>
+              {active_job && (
+                <p className="mt-2 text-xs opacity-80">
+                  Active job: {active_job.type} ({active_job.status}, attempt{' '}
+                  {active_job.attempts}/{active_job.max_attempts})
+                </p>
+              )}
             </div>
-          )}
-          {active_job && (
-            <p className="mt-2 text-xs opacity-80">
-              Active job: {active_job.type} ({active_job.status}, attempt{' '}
-              {active_job.attempts}/{active_job.max_attempts})
-            </p>
-          )}
-        </div>
-      </section>
+          </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
-            Provisioning details
-          </h2>
-          <dl className="mt-4 space-y-3 text-sm">
-            <DetailRow label="Workspace ID" value={workspace.id} mono />
-            <DetailRow
-              label="Knowledge base"
-              value={workspace.kb_id ?? 'Not used for web-only workspaces'}
-              mono={Boolean(workspace.kb_id)}
-            />
-            <DetailRow
-              label="Builder agent"
-              value={
-                workspace.builder_agent_id
-                  ? `${workspace.builder_agent_id}${
-                      workspace.builder_version ? ` (v${workspace.builder_version})` : ''
-                    }`
-                  : 'Not provisioned yet'
-              }
-              mono={Boolean(workspace.builder_agent_id)}
-            />
-            <DetailRow
-              label="Tutor agent"
-              value={
-                workspace.tutor_agent_id
-                  ? `${workspace.tutor_agent_id}${
-                      workspace.tutor_version ? ` (v${workspace.tutor_version})` : ''
-                    }`
-                  : 'Not provisioned yet'
-              }
-              mono={Boolean(workspace.tutor_agent_id)}
-            />
-            <DetailRow
-              label="Tutor session"
-              value={session?.session_id ?? 'Not created yet'}
-              mono={Boolean(session?.session_id)}
-            />
-          </dl>
-        </section>
-
-        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
-            Documents
-          </h2>
-          {documents.length === 0 ? (
-            <p className="mt-4 text-sm text-stone-500">
-              No documents attached. This workspace uses web research.
-            </p>
-          ) : (
-            <ul className="mt-4 space-y-3">
+          {documents.length > 0 && (
+            <ul className="mt-4 space-y-2">
               {documents.map((document) => (
                 <li
                   key={document.id}
-                  className="rounded-xl border border-stone-200 px-3 py-2 text-sm"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white/60 px-3 py-2 text-sm"
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-medium text-ink">{document.filename}</span>
-                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">
-                      {document.status}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-stone-500">
-                    {Math.max(1, Math.round(document.size_bytes / 1024))} KB
-                    {document.sarvam_file_id ? ` · Sarvam file ${document.sarvam_file_id}` : ''}
-                  </p>
-                  {document.error_message && (
-                    <p className="mt-1 text-xs text-red-600">{document.error_message}</p>
-                  )}
+                  <span className="font-medium text-ink">{document.filename}</span>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-xs text-stone-600">
+                    {document.status}
+                  </span>
                 </li>
               ))}
             </ul>
           )}
         </section>
-      </div>
+      )}
+
+      {(workspace.status === 'error' || workspace.status === 'provisioned') && (
+        <section
+          className={`rounded-2xl border p-6 ${
+            workspace.status === 'error'
+              ? 'border-red-200 bg-red-50 text-red-800'
+              : 'border-stone-200 bg-white text-stone-700'
+          }`}
+        >
+          {workspace.status === 'error' ? (
+            <>
+              <h2 className="text-base font-semibold">Workspace setup failed</h2>
+              <p className="mt-1 text-sm">
+                {workspace.error_message ?? 'An unexpected error occurred.'}
+              </p>
+              <p className="mt-2 text-xs text-red-700">
+                Retry will reuse any knowledge base, agents, or documents that were
+                already created.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-base font-semibold">Map generation has not started</h2>
+              <p className="mt-1 text-sm">
+                This workspace was provisioned before initial map generation was
+                available. Retry to build the starting map.
+              </p>
+            </>
+          )}
+          {retryError && (
+            <p className="mt-2 text-sm font-medium text-red-700" role="alert">
+              {retryError}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleRetry()}
+            disabled={retrying}
+            className="mt-4 rounded-lg bg-moss px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {retrying ? 'Retrying…' : 'Retry'}
+          </button>
+        </section>
+      )}
+
+      {workspace.status === 'ready' && nodes.length === 0 && (
+        <section className="rounded-2xl border border-dashed border-stone-300 bg-white px-6 py-12 text-center">
+          <h2 className="text-lg font-semibold text-ink">No map nodes yet</h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-stone-600">
+            This workspace is ready, but its map is empty. Try retrying the
+            workspace to generate the starting map.
+          </p>
+        </section>
+      )}
+
+      {workspace.status === 'ready' && nodes.length > 0 && (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <MindMapCanvas
+            nodes={nodes}
+            sources={sources}
+            selectedNodeId={selectedNodeId}
+            onSelectNode={setSelectedNodeId}
+            onClearSelection={() => setSelectedNodeId(null)}
+          />
+          <GuidePanel
+            workspace={workspace}
+            nodes={nodes}
+            sources={sources}
+            selectedNode={selectedNode}
+            onClearSelection={() => setSelectedNodeId(null)}
+          />
+        </div>
+      )}
 
       {notices.length > 0 && (
         <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
             Notices
           </h2>
-          <ul className="mt-4 space-y-2 text-sm text-stone-600">
+          <ul className="mt-3 space-y-2 text-sm text-stone-600">
             {notices.map((notice) => (
               <li key={notice.id} className="flex items-start gap-2">
                 <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-moss" />
@@ -271,27 +360,27 @@ export default function WorkspacePage() {
           </ul>
         </section>
       )}
-    </div>
-  )
-}
 
-function DetailRow({
-  label,
-  value,
-  mono = false,
-}: {
-  label: string
-  value: string
-  mono?: boolean
-}) {
-  return (
-    <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-      <dt className="text-stone-500">{label}</dt>
-      <dd
-        className={`break-all text-right text-ink ${mono ? 'font-mono text-xs' : ''}`}
-      >
-        {value}
-      </dd>
+      {documents.length > 0 && workspace.status === 'ready' && (
+        <details className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+          <summary className="cursor-pointer text-sm font-semibold uppercase tracking-wide text-stone-500">
+            Documents ({documents.length})
+          </summary>
+          <ul className="mt-3 space-y-2">
+            {documents.map((document) => (
+              <li
+                key={document.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 px-3 py-2 text-sm"
+              >
+                <span className="font-medium text-ink">{document.filename}</span>
+                <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">
+                  {document.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   )
 }

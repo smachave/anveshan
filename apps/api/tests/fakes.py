@@ -1,7 +1,60 @@
 from __future__ import annotations
 
+import copy
 from types import SimpleNamespace
 from typing import Any
+
+from app.services.sarvam import StructuredTurnResult
+
+DEFAULT_INITIAL_PATCH: dict[str, Any] = {
+    "action": "initial",
+    "target_node_id": None,
+    "root": {
+        "title": "Test workspace",
+        "overview": "An overview of the test workspace.",
+    },
+    "target_explanation": None,
+    "key_points": [],
+    "children": [
+        {
+            "title": "Branch One",
+            "hook": "First branch hook",
+            "suggested_questions": ["What is branch one?"],
+            "source_refs": [
+                {"ref": "notes.txt", "quote": None},
+                {"ref": "https://example.com/context", "quote": None},
+            ],
+        },
+        {
+            "title": "Branch Two",
+            "hook": "Second branch hook",
+            "suggested_questions": [],
+            "source_refs": [
+                {"ref": "notes.txt", "quote": None},
+                {"ref": "https://example.com/context", "quote": None},
+            ],
+        },
+        {
+            "title": "Branch Three",
+            "hook": "Third branch hook",
+            "suggested_questions": ["How does branch three work?"],
+            "source_refs": [
+                {"ref": "notes.txt", "quote": None},
+                {"ref": "https://example.com/context", "quote": None},
+            ],
+        },
+        {
+            "title": "Branch Four",
+            "hook": "Fourth branch hook",
+            "suggested_questions": [],
+            "source_refs": [
+                {"ref": "notes.txt", "quote": None},
+                {"ref": "https://example.com/context", "quote": None},
+            ],
+        },
+    ],
+    "suggested_questions": ["What should I learn first?"],
+}
 
 
 class FakeSarvamService:
@@ -16,6 +69,17 @@ class FakeSarvamService:
         self.agents_by_name: dict[str, str] = {}
         self.fail_upload: Exception | None = None
         self.fail_apply: Exception | None = None
+        self.parsed_markdown: str = (
+            "# Notes\n\nAnveshan test notes. Second sentence.\n\n"
+            "## Details\n\nMore details here."
+        )
+        self.fail_parsed_markdown: Exception | None = None
+        self.builder_output: Any = copy.deepcopy(DEFAULT_INITIAL_PATCH)
+        self.builder_citations: list[dict[str, Any]] | None = None
+        self.builder_output_errors: list[str] | None = None
+        self.builder_output_skipped: str | None = None
+        self.builder_turn_limit: dict[str, Any] | None = None
+        self.fail_builder_turn: Exception | None = None
 
     def create_knowledge_base(self, name: str, description: str | None = None) -> str:
         self.calls.append(("create_knowledge_base", {"name": name, "description": description}))
@@ -59,6 +123,14 @@ class FakeSarvamService:
             error=None,
         )
 
+    def get_parsed_markdown(self, kb_id: str, file_id: str) -> str:
+        self.calls.append(
+            ("get_parsed_markdown", {"kb_id": kb_id, "file_id": file_id})
+        )
+        if self.fail_parsed_markdown is not None:
+            raise self.fail_parsed_markdown
+        return self.parsed_markdown
+
     def apply_agent(self, spec: Any, *, publish_bindings: bool = False) -> Any:
         self.calls.append(
             (
@@ -100,8 +172,9 @@ class FakeSarvamService:
         self.calls.append(("get_agent_live_version", {"agent_id": agent_id}))
         return 1
 
-    def create_tutor_session(
+    def _create_session(
         self,
+        call_name: str,
         *,
         agent_id: str,
         title: str,
@@ -111,7 +184,7 @@ class FakeSarvamService:
     ) -> str:
         self.calls.append(
             (
-                "create_tutor_session",
+                call_name,
                 {
                     "agent_id": agent_id,
                     "title": title,
@@ -124,8 +197,114 @@ class FakeSarvamService:
         self.session_counter += 1
         return f"session-{self.session_counter}"
 
+    def create_tutor_session(
+        self,
+        *,
+        agent_id: str,
+        title: str,
+        end_user_id: str,
+        metadata: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+    ) -> str:
+        return self._create_session(
+            "create_tutor_session",
+            agent_id=agent_id,
+            title=title,
+            end_user_id=end_user_id,
+            metadata=metadata,
+            idempotency_key=idempotency_key,
+        )
+
+    def create_builder_session(
+        self,
+        *,
+        agent_id: str,
+        title: str,
+        end_user_id: str,
+        metadata: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
+    ) -> str:
+        return self._create_session(
+            "create_builder_session",
+            agent_id=agent_id,
+            title=title,
+            end_user_id=end_user_id,
+            metadata=metadata,
+            idempotency_key=idempotency_key,
+        )
+
     def delete_session(self, session_id: str) -> None:
         self.calls.append(("delete_session", {"session_id": session_id}))
+
+    def _default_citations(self, prompt: str) -> list[dict[str, Any]]:
+        if "Mode: web" in prompt:
+            return [
+                {
+                    "cite_id": "web-1",
+                    "type": "web",
+                    "url": "https://example.com/photosynthesis",
+                    "title": "Photosynthesis",
+                    "snippet": "Plants make food from sunlight.",
+                }
+            ]
+        if "Mode: hybrid" in prompt:
+            return [
+                {
+                    "cite_id": "kb-1",
+                    "type": "kb",
+                    "label": "notes.txt",
+                    "page": 1,
+                },
+                {
+                    "cite_id": "web-1",
+                    "type": "web",
+                    "url": "https://example.com/context",
+                    "title": "Context",
+                    "snippet": "Extra context.",
+                },
+            ]
+        return [
+            {
+                "cite_id": "kb-1",
+                "type": "kb",
+                "label": "notes.txt",
+                "page": 1,
+            }
+        ]
+
+    def run_structured_turn(
+        self, session_id: str, input_text: str
+    ) -> StructuredTurnResult:
+        self.calls.append(
+            (
+                "run_structured_turn",
+                {"session_id": session_id, "input": input_text},
+            )
+        )
+        if self.fail_builder_turn is not None:
+            raise self.fail_builder_turn
+        citations = (
+            self.builder_citations
+            if self.builder_citations is not None
+            else self._default_citations(input_text)
+        )
+        return StructuredTurnResult(
+            structured_output=copy.deepcopy(self.builder_output),
+            citations=copy.deepcopy(citations),
+            output_errors=(
+                list(self.builder_output_errors)
+                if self.builder_output_errors is not None
+                else None
+            ),
+            output_skipped=self.builder_output_skipped,
+            response_id="response-1",
+            text="",
+            turn_limit=(
+                dict(self.builder_turn_limit)
+                if self.builder_turn_limit is not None
+                else None
+            ),
+        )
 
     def close(self) -> None:
         pass

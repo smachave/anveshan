@@ -28,6 +28,7 @@ class WorkspaceRead(BaseModel):
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    node_count: int = 0
 
 
 class WorkspaceUpdate(BaseModel):
@@ -70,6 +71,7 @@ class NodeRead(BaseModel):
     hook: str
     explanation: str | None
     key_points: list[str]
+    suggested_questions: list[str]
     depth: int
     sort_order: int
     origin: str
@@ -77,6 +79,22 @@ class NodeRead(BaseModel):
     created_by_job_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class SourceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    node_id: uuid.UUID | None
+    kind: str
+    title: str
+    url: str | None
+    document_id: uuid.UUID | None
+    location: str | None
+    quote: str | None
+    verified: bool
+    created_at: datetime
 
 
 class MessageRead(BaseModel):
@@ -138,7 +156,12 @@ class WorkspaceSnapshot(BaseModel):
     workspace: WorkspaceRead
     documents: list[DocumentRead] = Field(default_factory=list)
     nodes: list[NodeRead] = Field(default_factory=list)
+    sources: list[SourceRead] = Field(default_factory=list)
     messages: list[MessageRead] = Field(default_factory=list)
     active_job: JobRead | None = None
     notices: list[WorkspaceEventRead] = Field(default_factory=list)
     session: SarvamSessionRead | None = None
+
+
+class JobEnqueuedResponse(BaseModel):
+    job_id: uuid.UUID

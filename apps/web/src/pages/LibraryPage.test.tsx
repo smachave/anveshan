@@ -43,10 +43,11 @@ describe('LibraryPage', () => {
         builder_version: 1,
         tutor_version: 1,
         session_epoch: 1,
-        graph_version: 0,
+        graph_version: 1,
         error_message: null,
         created_at: '2026-12-25T00:00:00Z',
         updated_at: '2026-12-25T00:00:00Z',
+        node_count: 5,
       },
     ])
     render(
@@ -57,5 +58,7 @@ describe('LibraryPage', () => {
 
     expect(await screen.findByText('Photosynthesis')).toBeInTheDocument()
     expect(screen.getByText('provisioned')).toBeInTheDocument()
+    expect(screen.getByText('5 nodes')).toBeInTheDocument()
+    expect(screen.getByText(/Updated/)).toBeInTheDocument()
   })
 })

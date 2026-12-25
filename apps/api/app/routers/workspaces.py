@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -23,6 +23,7 @@ from app.models import (
     Message,
     Node,
     SarvamSession,
+    Source,
     User,
     Workspace,
     WorkspaceEvent,
@@ -30,10 +31,12 @@ from app.models import (
 )
 from app.schemas.workspace import (
     DocumentRead,
+    JobEnqueuedResponse,
     JobRead,
     MessageRead,
     NodeRead,
     SarvamSessionRead,
+    SourceRead,
     WorkspaceCreateResponse,
     WorkspaceEventRead,
     WorkspaceRead,
@@ -184,14 +187,29 @@ def create_workspace(
 def list_workspaces(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> list[Workspace]:
-    return list(
+) -> list[WorkspaceRead]:
+    workspaces = list(
         db.scalars(
             select(Workspace)
             .where(Workspace.user_id == user.id)
             .order_by(Workspace.updated_at.desc(), Workspace.created_at.desc())
         ).all()
     )
+    if not workspaces:
+        return []
+    counts = dict(
+        db.execute(
+            select(Node.workspace_id, func.count(Node.id))
+            .where(Node.workspace_id.in_([workspace.id for workspace in workspaces]))
+            .group_by(Node.workspace_id)
+        ).all()
+    )
+    return [
+        WorkspaceRead.model_validate(workspace).model_copy(
+            update={"node_count": int(counts.get(workspace.id, 0))}
+        )
+        for workspace in workspaces
+    ]
 
 
 @router.get("/{workspace_id}", response_model=WorkspaceSnapshot)
@@ -214,6 +232,13 @@ def get_workspace_snapshot(
             select(Node)
             .where(Node.workspace_id == workspace.id)
             .order_by(Node.depth, Node.sort_order, Node.created_at)
+        ).all()
+    )
+    sources = list(
+        db.scalars(
+            select(Source)
+            .where(Source.workspace_id == workspace.id)
+            .order_by(Source.created_at)
         ).all()
     )
     messages = list(
@@ -249,9 +274,12 @@ def get_workspace_snapshot(
     ).first()
 
     return WorkspaceSnapshot(
-        workspace=WorkspaceRead.model_validate(workspace),
+        workspace=WorkspaceRead.model_validate(workspace).model_copy(
+            update={"node_count": len(nodes)}
+        ),
         documents=[DocumentRead.model_validate(d) for d in documents],
         nodes=[NodeRead.model_validate(n) for n in nodes],
+        sources=[SourceRead.model_validate(s) for s in sources],
         messages=[MessageRead.model_validate(m) for m in messages],
         active_job=JobRead.model_validate(active_job) if active_job else None,
         notices=[WorkspaceEventRead.model_validate(e) for e in notices],
@@ -265,7 +293,7 @@ def update_workspace(
     body: WorkspaceUpdate,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> Workspace:
+) -> WorkspaceRead:
     workspace = get_owned_workspace(db, user, workspace_id)
 
     if body.title is not None:
@@ -291,7 +319,15 @@ def update_workspace(
     workspace.updated_at = utcnow()
     db.commit()
     db.refresh(workspace)
-    return workspace
+    node_count = (
+        db.scalar(
+            select(func.count(Node.id)).where(Node.workspace_id == workspace.id)
+        )
+        or 0
+    )
+    return WorkspaceRead.model_validate(workspace).model_copy(
+        update={"node_count": int(node_count)}
+    )
 
 
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -343,6 +379,47 @@ def delete_workspace(
     db.delete(workspace)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{workspace_id}/retry",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobEnqueuedResponse,
+)
+def retry_workspace(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> JobEnqueuedResponse:
+    workspace = get_owned_workspace(db, user, workspace_id)
+    active_job = db.scalars(
+        select(Job)
+        .where(
+            Job.workspace_id == workspace.id,
+            Job.status.in_(("queued", "running")),
+        )
+        .order_by(Job.created_at.desc())
+    ).first()
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An active job is already running for this workspace ({active_job.id})",
+        )
+    if workspace.status not in ("error", "provisioned"):
+        raise _bad_request(
+            "Only workspaces in error or provisioned state can be retried"
+        )
+    workspace.status = "queued"
+    workspace.error_message = None
+    workspace.updated_at = utcnow()
+    job = enqueue_job(
+        db,
+        job_type="bootstrap_workspace",
+        workspace_id=workspace.id,
+        payload={},
+    )
+    db.commit()
+    return JobEnqueuedResponse(job_id=job.id)
 
 
 @router.post("/{workspace_id}/documents", status_code=status.HTTP_501_NOT_IMPLEMENTED)
