@@ -71,7 +71,7 @@ Behavior:
      - cite sources,
      - respond in the target language.
 5. Call the builder with the `MapPatch` schema.
-6. Read `structured_output` and `output_citations`.
+6. Read `structured_output` and citations from `data-output.data.citations` plus `data-citations` events (and `turns.get()` fields).
 7. Validate the patch.
 8. In one transaction:
    - update the target node: `explanation`, `key_points`, `explored_at`, `updated_at`,
@@ -111,7 +111,7 @@ Create `validate_expand_patch(patch, workspace, target_node, existing_children)`
 
 ### 4. Source handling
 
-- Store verified citations from `output_citations` as `sources` rows linked to the target node.
+- Store verified citations from the turn's `data-citations` events and `data-output.data.citations` as `sources` rows linked to the target node.
 - Attach the same sources to new children unless per-child refs can be matched reliably.
 - For document citations, store filename/title and location if available.
 - For web citations, store URL and title.
@@ -212,4 +212,5 @@ Frontend:
 - Record typical expansion latency and token usage.
 - Record whether the model respects “0 children when no new sub-topic” reliably.
 - Note any issues with citation attribution per child.
+- Builder uses `deepseekv4.1-flash-1017` (Phase 0); `sarvam-105b` was unreliable for `MapPatch`.
 - Phase 4 adds general tutor chat, session reset handling, and voice.

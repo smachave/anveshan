@@ -79,28 +79,28 @@ Out of scope for MVP:
 | Vercel region | `sin1` (Singapore), close to Neon |
 | Auth | Signed anonymous cookie; no login UI |
 | Languages | 11-language set for content/voice; English UI |
-| Voice | Sarvam `saaras:v4` STT, `bulbul:v4-flash` TTS |
+| Voice | Sarvam `saaras:v4` STT (accepts browser WebM/Opus directly), `bulbul:v4-flash` TTS |
 | Agents | Per-workspace `builder` + `tutor` agents, both attached to the workspace KB |
-| Models | `sarvam-105b` default for both agents; builder fallback `deepseekv4.1-flash-1017` if structured output is unreliable |
+| Models | Builder: `deepseekv4.1-flash-1017`; Tutor: `sarvam-105b` (Phase 0: `sarvam-105b` emitted string `"null"` for nullable `MapPatch` fields and failed expand) |
 | Team | 1 developer, flexible timeline |
 
 ### Supported language set
 
 Use these language codes for the MVP picker:
 
-| Language | Code |
-|---|---|
-| English | `en-IN` |
-| Hindi | `hi-IN` |
-| Bengali | `bn-IN` |
-| Kannada | `kn-IN` |
-| Malayalam | `ml-IN` |
-| Tamil | `ta-IN` |
-| Marathi | `mr-IN` |
-| Telugu | `te-IN` |
-| Punjabi | `pa-IN` |
-| Gujarati | `gu-IN` |
-| Odia | `od-IN` |
+| Language | Code | Default TTS speaker |
+|---|---|---|
+| English | `en-IN` | `aparna_en_edtech` |
+| Hindi | `hi-IN` | `ishita_hi_edtech` |
+| Bengali | `bn-IN` | `roopa_bn_conversational` |
+| Kannada | `kn-IN` | `chaitra_kn_narration` |
+| Malayalam | `ml-IN` | `sreejith_ml_customer` |
+| Tamil | `ta-IN` | `gokul_ta_narration` |
+| Marathi | `mr-IN` | `mrunal_mr_narration` |
+| Telugu | `te-IN` | `kavitha_te_narration` |
+| Punjabi | `pa-IN` | `harpreet_pa_narration` |
+| Gujarati | `gu-IN` | `pooja_gu_conversational` |
+| Odia | `od-IN` | `ipsita_or_customer` |
 
 Store `language_code` and `tts_speaker` on the workspace. Pass the target language in each turn’s prompt so changing language does not require an agent version change. UI chrome stays English.
 
@@ -126,22 +126,30 @@ Worker (local process in dev / Vercel Daemon in prod)
 - The agent can search and cite the workspace KB natively.
 - Each workspace has its own `builder` and `tutor` because `output_schema` is an agent-level setting.
 - Both agents attach the same workspace KB.
-- Adding files to an already-attached KB is expected **not** to change the agent version or reset the tutor session. Phase 0 verifies this.
+- Phase 0 verified: adding a file to an already-attached KB does **not** change the agent version or reset the tutor session. The same session sees the new file once it is `ready` (~2.7s for a small TXT in the spike).
 - If a version change is required (for example, a web-only workspace gets its first document), retire the old tutor session, create a new one, seed it with a compact summary, and show a notice. The map and chat transcript remain in our database.
+
+### Sarvam integration notes (Phase 0 verified)
+
+- **Citations:** stream `data-citations` events carry `{type, id, data: {citations: [...]}}`. KB citations have `type: "kb"` (`cite_id`, `docId`, `fileId`, `collectionId`, `label`, `anchor`, `page`); web citations have `type: "web"` (`cite_id`, `url`, `title`, `snippet`, ...). Structured KB turns may also put `kb-tree` citations in `data-output.data.citations`. `turns.get().output_citations` is not populated for non-structured tutor turns; collect citations from the stream and message parts. Tutor text includes `[cite:<id>]` markers; strip or render them in the UI.
+- **Structured output:** `data-output` carries `{output, citations?, mode}`; `data-output-error` carries `{errors, rawText}`; `data-turn-limit` carries `{kind, limit, value}`. `turns.get()` exposes `structured_output`, `output_errors`, `output_skipped`, `output_note`, and `usage`.
+- **STT:** `saaras:v4` accepts WAV and browser WebM/Opus directly; no browser-side WAV encoding or `ffmpeg` needed. Response includes `transcript`, `language_code`, `language_probability`, and `segments`/`timestamps`/`words` fields.
+- **TTS:** `bulbul:v4-flash` returns JSON `{request_id, audios: [base64]}`; decode `audios[0]` to WAV. All 11 default speakers in the language table worked.
+- **Tutor language:** `sarvam-105b` sometimes appends an English meta sentence after Hindi/Tamil answers; instruct it to respond only in the target language.
+- **Cleanup:** deleting sessions, agents, and the KB succeeded in the spike, including the session created with `end_user_id`.
 
 ### Agent roster per workspace
 
-| Agent | Purpose | Web search | Output |
-|---|---|---|---|
-| `builder` | Initial map and branch expansion | Off for document-only; on for web/hybrid | Structured `MapPatch` |
-| `tutor` | General chat, recap, conversational help | Same as builder | Streaming text |
+| Agent | Purpose | Model | Web search | Output |
+|---|---|---|---|---|
+| `builder` | Initial map and branch expansion | `deepseekv4.1-flash-1017` | Off for document-only; on for web/hybrid | Structured `MapPatch` |
+| `tutor` | General chat, recap, conversational help | `sarvam-105b` | Same as builder | Streaming text |
 
 Agent names must be lowercase letters, digits, and hyphens, max 64 characters, starting with a letter or digit. Example: `anveshan-builder-<workspace-short-id>`.
 
 Builder settings:
 
-- Model: `sarvam-105b`
-- Fallback: `deepseekv4.1-flash-1017` (only if Phase 0 shows 105B structured output is unreliable)
+- Model: `deepseekv4.1-flash-1017` (Phase 0: `sarvam-105b` emitted string `"null"` for nullable `MapPatch` fields and failed expand with a schema validation error/limit; `deepseekv4.1-flash-1017` passed both initial and expand)
 - Reasoning: `low` or `medium`
 - Temperature: `0.2`
 - Max output tokens: `4000`

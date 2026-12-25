@@ -73,7 +73,7 @@ Extend `bootstrap_workspace` after agent provisioning:
    - instructions not to include explanations or grandchildren,
    - instructions to cite sources and respond in the target language.
 4. Call the builder with the `MapPatch` schema.
-5. Read `structured_output` and `output_citations`.
+5. Read `structured_output` and citations from `data-output.data.citations` plus `data-citations` events (and `turns.get()` fields).
 6. Validate the patch.
 7. In one transaction:
    - create the root node (`depth=0`, `origin=root`),
@@ -93,7 +93,7 @@ If the builder fails or the patch is invalid:
 
 ### 4. Source handling
 
-- Store every verified citation from `output_citations` as a `sources` row.
+- Store every verified citation from the turn's `data-citations` events and `data-output.data.citations` (not only `turns.get().output_citations`) as a `sources` row.
 - Determine `kind`:
   - `web` if it has a URL,
   - `document` otherwise.
@@ -188,5 +188,5 @@ Frontend:
 
 - Record the actual initial-map latency for document, web, and hybrid modes.
 - Record any citation-shape issues.
-- Note whether `sarvam-105b` produced valid `MapPatch` output reliably.
+- Phase 0 already found `sarvam-105b` unreliable for `MapPatch`; the builder uses `deepseekv4.1-flash-1017`.
 - Phase 3 adds branch expansion, follow-up questions, and the full guide panel.

@@ -94,9 +94,10 @@ Behavior:
 - Stream the Sarvam turn.
 - Proxy events to the browser as SSE:
   - `text-delta` → `event: delta` with `{text}`,
+  - `data-citations` → collect KB/web citations for the assistant message; strip `[cite:<id>]` markers from displayed text,
   - `error` → `event: error`,
   - `finish` → collect final text and citations, save the assistant message, send `event: done`.
-- If citations are not in the stream, fetch the turn after `finish` and read them from the turn.
+- `turns.get().output_citations` is not populated for non-structured tutor turns; collect citations from `data-citations` events. Later turns may reuse a citation without re-emitting `data-citations`; resolve across the session or via the KB citation endpoints.
 - If the client disconnects, log it; the Sarvam turn may continue. Do not save a partial assistant message unless the turn completed.
 
 ### 4. Chat UI
@@ -129,9 +130,7 @@ Add `POST /api/workspaces/{id}/events/{event_id}/dismiss` or store dismissed eve
 `POST /api/voice/transcribe`
 
 - Multipart audio file and optional `language_code`.
-- Convert browser audio to a Sarvam-supported format:
-  - If Phase 0 confirmed WebM/Opus works, send it directly.
-  - Otherwise convert to WAV 16 kHz mono with `ffmpeg` on the backend, or encode WAV in the browser.
+- Phase 0 confirmed browser WebM/Opus works directly with `saaras:v4`; send it directly (no WAV conversion needed).
 - Call `saaras:v4` with `mode="transcribe"` and the language code (or auto).
 - Return `{ "transcript": "...", "language_code": "..." }`.
 - Enforce a max audio size/duration (for example 60 seconds).
@@ -192,9 +191,8 @@ Job:
   - upload the file to the same KB,
   - wait until `ready`,
   - update `documents.sarvam_file_id`, status, and `parsed_outline`,
-  - expected: no agent version change and no tutor session restart,
-  - if Phase 0 showed that adding files requires a redeploy, bump both agents, save/deploy, restart the tutor session, and create a notice,
-  - otherwise create a `source_added` workspace event.
+  - Phase 0 confirmed: no agent version change and no tutor session restart; the same session sees the new file,
+  - create a `source_added` workspace event.
 - If the workspace is `web`:
   - create a KB,
   - upload the file and wait until `ready`,
@@ -221,7 +219,7 @@ Backend:
 - Restarting creates a new session and a `session_restarted` event.
 - Seed context is prepended only to the first turn after restart.
 - Chat messages persist across session restarts.
-- Adding a document to an existing KB uploads to the same KB and does not restart the session when Phase 0 confirms no version change.
+- Adding a document to an existing KB uploads to the same KB and does not restart the session (Phase 0 confirmed no version change).
 - Adding the first document to a web-only workspace attaches the KB, updates mode to `hybrid`, and restarts the session.
 - STT endpoint returns transcript with a mocked Sarvam client.
 - TTS endpoint returns audio bytes with a mocked Sarvam client.
@@ -241,7 +239,7 @@ Frontend:
 - Selecting a node and asking a question includes node context.
 - A simulated session restart retires the old session, creates a new one, seeds context, and shows the banner.
 - The map and chat transcript remain visible after a restart.
-- Adding a second document to an existing KB keeps the tutor session when Phase 0 confirms no version change, and the new document is available for later expansions.
+- Adding a second document to an existing KB keeps the tutor session (Phase 0 confirmed no version change), and the new document is available for later expansions.
 - Adding the first document to a web-only workspace switches it to hybrid and shows the session reset notice.
 - STT transcribes a recorded clip and inserts the text.
 - TTS plays an assistant answer in English and Hindi.
@@ -252,7 +250,7 @@ Frontend:
 ## Handoff notes
 
 - Record STT/TTS latency and audio format details.
-- Record whether WebM/Opus works directly or conversion is required.
-- Record default speakers for each language.
-- Note any issues with streaming citations.
+- Phase 0 confirmed WebM/Opus works directly; record latency.
+- Use the 11-language default speakers from Phase 0 (`00-overview.md` / `phase-0-findings.md`).
+- Note any issues with streaming citations (`data-citations` events; `[cite:<id>]` markers).
 - Phase 5 adds recap, polish, and Vercel deployment.
