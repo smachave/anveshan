@@ -1,0 +1,99 @@
+export type WorkspaceMode = 'document' | 'web' | 'hybrid'
+
+export type WorkspaceStatus =
+  | 'queued'
+  | 'provisioning'
+  | 'provisioned'
+  | 'ingesting'
+  | 'building_map'
+  | 'ready'
+  | 'error'
+
+export interface Workspace {
+  id: string
+  user_id: string
+  title: string
+  description: string | null
+  mode: WorkspaceMode
+  status: WorkspaceStatus
+  language_code: string
+  tts_speaker: string | null
+  kb_id: string | null
+  builder_agent_id: string | null
+  tutor_agent_id: string | null
+  builder_version: number | null
+  tutor_version: number | null
+  session_epoch: number
+  graph_version: number
+  error_message: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DocumentRecord {
+  id: string
+  workspace_id: string
+  filename: string
+  mime_type: string
+  size_bytes: number
+  sha256: string
+  storage_key: string
+  sarvam_file_id: string | null
+  status: string
+  parsed_outline: unknown | null
+  error_message: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface JobRecord {
+  id: string
+  workspace_id: string | null
+  type: string
+  status: string
+  payload: Record<string, unknown>
+  result: Record<string, unknown> | null
+  error_message: string | null
+  attempts: number
+  max_attempts: number
+  run_after: string
+  locked_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface WorkspaceEventRecord {
+  id: string
+  workspace_id: string
+  type: string
+  message: string
+  created_at: string
+}
+
+export interface SarvamSessionRecord {
+  id: string
+  workspace_id: string
+  role: string
+  session_id: string
+  agent_version: number | null
+  status: string
+  retired_reason: string | null
+  seed_summary: string | null
+  created_at: string
+  retired_at: string | null
+}
+
+export interface WorkspaceSnapshot {
+  workspace: Workspace
+  documents: DocumentRecord[]
+  nodes: unknown[]
+  messages: unknown[]
+  active_job: JobRecord | null
+  notices: WorkspaceEventRecord[]
+  session: SarvamSessionRecord | null
+}
+
+export interface WorkspaceCreateResponse {
+  workspace_id: string
+  job_id: string
+}

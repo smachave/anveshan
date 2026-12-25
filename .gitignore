@@ -6,6 +6,7 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 venv/
 .pytest_cache/
@@ -16,9 +17,14 @@ venv/
 node_modules/
 dist/
 .vite/
+coverage/
+*.tsbuildinfo
 
 # Local data and spike artifacts
 data/
 apps/api/scripts/.spike_state.json
 apps/api/scripts/spike_results.json
 apps/api/scripts/spike_artifacts/
+
+# Browser automation artifacts
+.playwright-mcp/
