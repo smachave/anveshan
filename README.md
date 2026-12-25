@@ -6,7 +6,7 @@ A step-by-step mind-map tutor that helps people read more and remember what they
 
 ## Current status
 
-Phase 3 (Branch Expansion and Follow-ups) is complete: users can explore a branch or ask a follow-up question, the builder explains the branch and adds 0–5 direct children, and the map updates in place with sources, Markdown explanations, key points, suggested questions, progress/error states, and fit-to-new-nodes behavior. Depth 5 and 80-node limits are enforced server-side, and concurrent expansions return `409`.
+Phase 4 (Tutor Chat, Session Reset, and Voice) is complete: users can chat with a streaming tutor (with optional selected-node context and citations), add documents to a workspace (with a session reset notice when a web-only workspace becomes hybrid), and use push-to-talk STT and speaker playback via Sarvam. Chat history and the map persist across tutor session restarts, and the tutor session is seeded with compact context on the first turn after a restart.
 
 See `docs/plan/00-overview.md` for the full architecture and `docs/plan/PROGRESS.md` for the current state.
 
@@ -111,9 +111,11 @@ npm run build
 | `PATCH` | `/api/workspaces/{id}` | Update title, language_code, tts_speaker |
 | `POST` | `/api/workspaces/{id}/retry` | Re-enqueue `bootstrap_workspace` for an `error` or legacy `provisioned` workspace |
 | `DELETE` | `/api/workspaces/{id}` | Delete Sarvam resources, stored files, and DB rows |
-| `POST` | `/api/workspaces/{id}/documents` | Stub (`501`, Phase 4) |
+| `POST` | `/api/workspaces/{id}/documents` | Add a document (multipart `file`); enqueue `add_document`; `202 {job_id, session_will_restart}` |
 | `POST` | `/api/workspaces/{id}/expand` | Enqueue `expand_node` (`{node_id, question?}`); `202 {job_id}`, `409` if a job is active |
-| `POST` | `/api/workspaces/{id}/ask` | Stub (`501`, Phase 4) |
+| `POST` | `/api/workspaces/{id}/ask` | Stream tutor SSE (`{message, node_id?}`); `409` if a job is active |
+| `POST` | `/api/voice/transcribe` | Multipart `audio` + optional `language_code`; returns `{transcript, language_code}` |
+| `POST` | `/api/voice/speak` | Body `{text, language_code, speaker?, workspace_id?}`; returns `audio/wav` |
 
 ## Notes
 
@@ -122,4 +124,7 @@ npm run build
 - Uploaded files are stored locally under `UPLOAD_DIR` in development. Vercel Blob support is added in Phase 5.
 - Initial map generation uses the workspace builder agent with the `MapPatch` schema; invalid or failed patches never create partial nodes.
 - Branch expansion uses the same builder agent with `action="expand"`; patches are validated server-side (dedupe, depth 5, 80-node budget) and applied atomically. Failed expansions leave the map unchanged and the workspace `ready`, with error/retry shown in the guide panel.
-- The workspace page polls while a workspace is `queued`, `provisioning`, `ingesting`, or `building_map`, or while an expansion job is active; `ready` is the terminal success state.
+- Tutor chat streams SSE (`delta`, `done`, `error`), strips `[cite:<id>]` markers from displayed text, resolves reused citations from earlier messages, and persists user/assistant messages. The tutor session is seeded with compact context on the first turn after a restart.
+- Adding a document to an existing KB uploads to the same KB without restarting the tutor session (Phase 0 confirmed no agent version change). Adding the first document to a web-only workspace creates/attaches a KB, switches the workspace to `hybrid`, and restarts the tutor session with a `session_restarted` notice.
+- Voice uses Sarvam `saaras:v4` STT (browser WebM/Opus accepted directly) and `bulbul:v4-flash` TTS (Markdown stripped, 1,500-character limit, 10 MB audio limit).
+- The workspace page polls while a workspace is `queued`, `provisioning`, `ingesting`, or `building_map`, or while any job (expansion or add-document) is active; `ready` is the terminal success state.

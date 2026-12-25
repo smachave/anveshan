@@ -1,17 +1,24 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addDocument,
   expandNode,
   getWorkspace,
   retryWorkspace,
+  speakText,
+  streamAsk,
+  transcribeAudio,
   updateWorkspace,
 } from '../api/client'
 import type {
+  CitationRecord,
   JobRecord,
+  MessageRecord,
   NodeRecord,
   SourceRecord,
+  WorkspaceEventRecord,
   WorkspaceSnapshot,
 } from '../types'
 import WorkspacePage from './WorkspacePage'
@@ -21,6 +28,10 @@ vi.mock('../api/client', () => ({
   retryWorkspace: vi.fn(),
   updateWorkspace: vi.fn(),
   expandNode: vi.fn(),
+  addDocument: vi.fn(),
+  streamAsk: vi.fn(),
+  transcribeAudio: vi.fn(),
+  speakText: vi.fn(),
 }))
 
 function makeNode(
@@ -91,12 +102,32 @@ function makeJob(overrides: Partial<JobRecord> = {}): JobRecord {
   }
 }
 
+function makeMessage(
+  id: string,
+  role: string,
+  content: string,
+  overrides: Partial<MessageRecord> = {},
+): MessageRecord {
+  return {
+    id,
+    workspace_id: 'ws-1',
+    node_id: null,
+    role,
+    content,
+    citations: [],
+    created_at: '2026-12-25T00:00:00Z',
+    ...overrides,
+  }
+}
+
 function makeSnapshot(
   status: WorkspaceSnapshot['workspace']['status'],
   options: {
     withMap?: boolean
     nodes?: NodeRecord[]
     sources?: SourceRecord[]
+    messages?: MessageRecord[]
+    notices?: WorkspaceEventRecord[]
     activeJob?: JobRecord | null
     lastJob?: JobRecord | null
   } = {},
@@ -154,7 +185,7 @@ function makeSnapshot(
     documents: [],
     nodes,
     sources,
-    messages: [],
+    messages: options.messages ?? [],
     active_job:
       options.activeJob !== undefined
         ? options.activeJob
@@ -162,7 +193,7 @@ function makeSnapshot(
           ? makeJob()
           : null,
     last_job: options.lastJob ?? null,
-    notices: [],
+    notices: options.notices ?? [],
     session: null,
   }
 }
@@ -183,6 +214,11 @@ describe('WorkspacePage', () => {
     vi.mocked(retryWorkspace).mockReset()
     vi.mocked(updateWorkspace).mockReset()
     vi.mocked(expandNode).mockReset()
+    vi.mocked(addDocument).mockReset()
+    vi.mocked(streamAsk).mockReset()
+    vi.mocked(transcribeAudio).mockReset()
+    vi.mocked(speakText).mockReset()
+    window.localStorage.clear()
   })
 
   it('shows a loading state while polling and renders the map when ready', async () => {
@@ -509,5 +545,357 @@ describe('WorkspacePage', () => {
     renderPage()
 
     expect(await screen.findByText('No map nodes yet')).toBeInTheDocument()
+  })
+
+  it('streams chat deltas and renders the final message with citations', async () => {
+    const user = userEvent.setup()
+    const citations: CitationRecord[] = [
+      {
+        cite_id: 'kb-1',
+        kind: 'document',
+        title: 'notes.txt',
+        location: 'Page 1',
+      },
+    ]
+    const initial = makeSnapshot('ready')
+    const updated = makeSnapshot('ready', {
+      messages: [
+        makeMessage('msg-user', 'user', 'Explain the main argument'),
+        makeMessage('msg-assistant', 'assistant', 'Hello world', { citations }),
+      ],
+    })
+    vi.mocked(getWorkspace)
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue(updated)
+    let capturedHandlers: { onDelta?: (text: string) => void } | undefined
+    let resolveAsk:
+      | ((value: { message_id: string; citations: CitationRecord[] }) => void)
+      | undefined
+    vi.mocked(streamAsk).mockImplementation((_workspaceId, _body, handlers) => {
+      capturedHandlers = handlers
+      return new Promise((resolve) => {
+        resolveAsk = resolve
+      })
+    })
+    renderPage()
+
+    const input = await screen.findByPlaceholderText('Ask a question…')
+    await user.type(input, 'Explain the main argument')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    await waitFor(() =>
+      expect(streamAsk).toHaveBeenCalledWith(
+        'ws-1',
+        { message: 'Explain the main argument', node_id: null },
+        expect.objectContaining({ onDelta: expect.any(Function) }),
+      ),
+    )
+    expect(input).toBeDisabled()
+
+    act(() => {
+      capturedHandlers?.onDelta?.('Hello ')
+    })
+    expect(screen.getByTestId('chat-streaming-message')).toHaveTextContent(
+      'Hello',
+    )
+    act(() => {
+      capturedHandlers?.onDelta?.('world')
+    })
+    expect(screen.getByTestId('chat-streaming-message')).toHaveTextContent(
+      'Hello world',
+    )
+
+    await act(async () => {
+      resolveAsk?.({ message_id: 'msg-assistant', citations })
+    })
+
+    const assistant = await screen.findByTestId('chat-message-msg-assistant')
+    expect(assistant).toHaveTextContent('Hello world')
+    expect(assistant).toHaveTextContent('notes.txt')
+    expect(screen.queryByTestId('chat-streaming-message')).not.toBeInTheDocument()
+    expect(input).not.toBeDisabled()
+  })
+
+  it('includes selected node context in chat and lets the user clear it', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    vi.mocked(streamAsk).mockResolvedValue({
+      message_id: 'msg-1',
+      citations: [],
+    })
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const panel = screen.getByTestId('guide-panel')
+    expect(within(panel).getByTestId('chat-context-chip')).toHaveTextContent(
+      'Asking about: Light Reactions',
+    )
+
+    const input = screen.getByPlaceholderText('Ask the guide about Light Reactions…')
+    await user.type(input, 'What happens here?')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(streamAsk).toHaveBeenCalledWith(
+        'ws-1',
+        { message: 'What happens here?', node_id: 'node-1' },
+        expect.objectContaining({ onDelta: expect.any(Function) }),
+      ),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Clear node context' }))
+    expect(screen.queryByTestId('chat-context-chip')).not.toBeInTheDocument()
+  })
+
+  it('shows a dismissible session reset banner while keeping chat history', async () => {
+    const user = userEvent.setup()
+    const snapshot = makeSnapshot('ready', {
+      messages: [
+        makeMessage('msg-old', 'assistant', 'Earlier answer'),
+      ],
+      notices: [
+        {
+          id: 'evt-restart',
+          workspace_id: 'ws-1',
+          type: 'session_restarted',
+          message:
+            'New source added. The guide has been restarted to use it. Your map and chat history are still here.',
+          created_at: '2026-12-25T00:10:00Z',
+        },
+      ],
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(snapshot)
+    renderPage()
+
+    const banner = await screen.findByTestId('session-reset-banner')
+    expect(banner).toHaveTextContent(
+      'New source added. The guide has been restarted to use it.',
+    )
+    expect(screen.getByText('Earlier answer')).toBeInTheDocument()
+
+    await user.click(within(banner).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByTestId('session-reset-banner')).not.toBeInTheDocument()
+    expect(screen.getByText('Earlier answer')).toBeInTheDocument()
+  })
+
+  it('records voice, transcribes it, and inserts the transcript without sending', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    vi.mocked(transcribeAudio).mockResolvedValue({
+      transcript: 'What is photosynthesis?',
+      language_code: 'en-IN',
+    })
+    const stopTrack = vi.fn()
+    const getUserMedia = vi
+      .fn()
+      .mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] })
+    const originalMediaDevices = navigator.mediaDevices
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia },
+      configurable: true,
+    })
+    class FakeMediaRecorder {
+      static isTypeSupported = () => true
+      state = 'inactive'
+      mimeType = 'audio/webm'
+      ondataavailable: ((event: { data: Blob }) => void) | null = null
+      onstop: (() => void) | null = null
+      constructor(public stream: unknown) {}
+      start() {
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+        this.ondataavailable?.({
+          data: new Blob(['audio'], { type: 'audio/webm' }),
+        })
+        this.onstop?.()
+      }
+    }
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder)
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Record voice' }))
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledWith({ audio: true }))
+    await user.click(
+      await screen.findByRole('button', { name: /Stop recording/ }),
+    )
+
+    await waitFor(() => expect(transcribeAudio).toHaveBeenCalled())
+    const input = screen.getByPlaceholderText('Ask a question…')
+    await waitFor(() => expect(input).toHaveValue('What is photosynthesis?'))
+    expect(streamAsk).not.toHaveBeenCalled()
+    expect(stopTrack).toHaveBeenCalled()
+
+    vi.unstubAllGlobals()
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: originalMediaDevices,
+      configurable: true,
+    })
+  })
+
+  it('shows a clear error when microphone permission is denied', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    const denied = Object.assign(new Error('denied'), {
+      name: 'NotAllowedError',
+    })
+    const getUserMedia = vi.fn().mockRejectedValue(denied)
+    const originalMediaDevices = navigator.mediaDevices
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia },
+      configurable: true,
+    })
+    vi.stubGlobal('MediaRecorder', class {})
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Record voice' }))
+    expect(
+      await screen.findByText(/Microphone permission was denied/i),
+    ).toBeInTheDocument()
+
+    vi.unstubAllGlobals()
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: originalMediaDevices,
+      configurable: true,
+    })
+  })
+
+  it('plays assistant audio with a speaker button and shows loading state', async () => {
+    const user = userEvent.setup()
+    const snapshot = makeSnapshot('ready', {
+      messages: [
+        makeMessage('msg-assistant', 'assistant', 'Hello from the tutor'),
+      ],
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(snapshot)
+    let resolveSpeak: ((blob: Blob) => void) | undefined
+    vi.mocked(speakText).mockImplementation(
+      () =>
+        new Promise<Blob>((resolve) => {
+          resolveSpeak = resolve
+        }),
+    )
+    const playMock = vi.fn().mockResolvedValue(undefined)
+    const pauseMock = vi.fn()
+    class FakeAudio {
+      src: string
+      onended: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(src: string) {
+        this.src = src
+      }
+      play = playMock
+      pause = pauseMock
+    }
+    vi.stubGlobal('Audio', FakeAudio)
+    const createObjectURL = vi.fn(() => 'blob:audio-1')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectURL,
+      configurable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectURL,
+      configurable: true,
+    })
+    renderPage()
+
+    const message = await screen.findByTestId('chat-message-msg-assistant')
+    await user.click(within(message).getByRole('button', { name: 'Listen' }))
+    await waitFor(() =>
+      expect(speakText).toHaveBeenCalledWith({
+        text: 'Hello from the tutor',
+        language_code: 'en-IN',
+        speaker: 'aparna_en_edtech',
+        workspace_id: 'ws-1',
+      }),
+    )
+    expect(
+      within(message).getByRole('button', { name: 'Loading audio…' }),
+    ).toBeDisabled()
+
+    await act(async () => {
+      resolveSpeak?.(new Blob(['wav'], { type: 'audio/wav' }))
+    })
+    await waitFor(() => expect(playMock).toHaveBeenCalled())
+    expect(
+      within(message).getByRole('button', { name: 'Stop audio' }),
+    ).toBeInTheDocument()
+
+    await user.click(within(message).getByRole('button', { name: 'Stop audio' }))
+    expect(pauseMock).toHaveBeenCalled()
+    expect(
+      within(message).getByRole('button', { name: 'Listen' }),
+    ).toBeInTheDocument()
+
+    vi.unstubAllGlobals()
+  })
+
+  it('shows a speaker button on guide explanations', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+    })
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      hook: 'Capturing sunlight in the thylakoid.',
+      explanation: 'They happen in the **thylakoid** membrane.',
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const panel = screen.getByTestId('guide-panel')
+    expect(within(panel).getByRole('button', { name: 'Listen' })).toBeInTheDocument()
+  })
+
+  it('updates workspace language and TTS speaker from the header selector', async () => {
+    const user = userEvent.setup()
+    const snapshot = makeSnapshot('ready')
+    vi.mocked(getWorkspace).mockResolvedValue(snapshot)
+    vi.mocked(updateWorkspace).mockResolvedValue({
+      ...snapshot.workspace,
+      language_code: 'hi-IN',
+      tts_speaker: 'ishita_hi_edtech',
+    })
+    renderPage()
+
+    const select = await screen.findByLabelText('Language')
+    await user.selectOptions(select, 'hi-IN')
+    await waitFor(() =>
+      expect(updateWorkspace).toHaveBeenCalledWith('ws-1', {
+        language_code: 'hi-IN',
+      }),
+    )
+    await waitFor(() => expect(select).toHaveValue('hi-IN'))
+  })
+
+  it('opens the add source modal and uploads a document', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    vi.mocked(addDocument).mockResolvedValue({
+      job_id: 'job-add',
+      session_will_restart: true,
+    })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Add source' }))
+    const dialog = await screen.findByTestId('add-source-modal')
+    const file = new File(['Extra notes'], 'extra.txt', { type: 'text/plain' })
+    await user.upload(
+      within(dialog).getByLabelText('Choose a document'),
+      file,
+    )
+    expect(within(dialog).getByText('extra.txt')).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Upload source' }),
+    )
+    await waitFor(() =>
+      expect(addDocument).toHaveBeenCalledWith('ws-1', expect.any(File)),
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId('add-source-modal')).not.toBeInTheDocument(),
+    )
   })
 })

@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -31,6 +32,8 @@ from app.models import (
     utcnow,
 )
 from app.schemas.workspace import (
+    AddDocumentResponse,
+    AskRequest,
     DocumentRead,
     ExpandRequest,
     JobEnqueuedResponse,
@@ -45,9 +48,16 @@ from app.schemas.workspace import (
     WorkspaceSnapshot,
     WorkspaceUpdate,
 )
+from app.services.documents import validate_document_upload
 from app.services.jobs import enqueue_job
 from app.services.sarvam import SarvamService
 from app.services.storage import Storage
+from app.services.tutor import (
+    build_tutor_prompt,
+    ensure_tutor_session,
+    load_ancestors,
+    stream_tutor_response,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +85,17 @@ def _default_title(*, title: str | None, filename: str | None, prompt: str | Non
     if prompt and prompt.strip():
         return prompt.strip().splitlines()[0][:300]
     return "Untitled workspace"
+
+
+def _active_job_for(db: Session, workspace_id: uuid.UUID) -> Job | None:
+    return db.scalars(
+        select(Job)
+        .where(
+            Job.workspace_id == workspace_id,
+            Job.status.in_(("queued", "running")),
+        )
+        .order_by(Job.created_at.desc())
+    ).first()
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=WorkspaceCreateResponse)
@@ -430,17 +451,91 @@ def retry_workspace(
     return JobEnqueuedResponse(job_id=job.id)
 
 
-@router.post("/{workspace_id}/documents", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-def add_document_stub(
+@router.post(
+    "/{workspace_id}/documents",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AddDocumentResponse,
+)
+def add_document(
     workspace_id: str,
+    file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> None:
-    get_owned_workspace(db, user, workspace_id)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Adding documents is implemented in Phase 4",
+    storage: Storage = Depends(get_storage),
+) -> AddDocumentResponse:
+    workspace = get_owned_workspace(db, user, workspace_id)
+    if workspace.status != "ready":
+        raise _bad_request("Workspace must be ready before adding documents")
+    active_job = _active_job_for(db, workspace.id)
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An active job is already running for this workspace ({active_job.id})",
+        )
+
+    safe_name = _safe_filename(file.filename or "document")
+    data = file.file.read()
+    try:
+        validate_document_upload(safe_name, data)
+    except ValueError as exc:
+        raise _bad_request(str(exc)) from exc
+    mime_type = (
+        file.content_type
+        or mimetypes.guess_type(safe_name)[0]
+        or "application/octet-stream"
     )
+
+    document_id = uuid.uuid4()
+    storage_key = f"workspaces/{workspace.id}/documents/{document_id}/{safe_name}"
+    stored = False
+    try:
+        storage.save(storage_key, data)
+        stored = True
+        document = Document(
+            id=document_id,
+            workspace_id=workspace.id,
+            filename=safe_name,
+            mime_type=mime_type,
+            size_bytes=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            storage_key=storage_key,
+            status="uploaded",
+        )
+        db.add(document)
+        db.flush()
+        session_will_restart = workspace.mode == "web" or not workspace.kb_id
+        job = enqueue_job(
+            db,
+            job_type="add_document",
+            workspace_id=workspace.id,
+            payload={"document_id": str(document.id)},
+        )
+        db.commit()
+        return AddDocumentResponse(
+            job_id=job.id,
+            session_will_restart=session_will_restart,
+        )
+    except HTTPException:
+        db.rollback()
+        if stored:
+            storage.delete(storage_key)
+        raise
+    except IntegrityError:
+        db.rollback()
+        if stored:
+            storage.delete(storage_key)
+        active_job = _active_job_for(db, workspace.id)
+        detail = "An active job is already running for this workspace"
+        if active_job is not None:
+            detail += f" ({active_job.id})"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=detail
+        ) from None
+    except Exception:
+        db.rollback()
+        if stored:
+            storage.delete(storage_key)
+        raise
 
 
 @router.post(
@@ -513,14 +608,97 @@ def expand_node(
     return JobEnqueuedResponse(job_id=job.id)
 
 
-@router.post("/{workspace_id}/ask", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-def ask_stub(
+@router.post("/{workspace_id}/ask")
+def ask_workspace(
     workspace_id: str,
+    body: AskRequest,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> None:
-    get_owned_workspace(db, user, workspace_id)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Tutor chat is implemented in Phase 4",
+    sarvam: SarvamService = Depends(get_sarvam_service),
+) -> StreamingResponse:
+    workspace = get_owned_workspace(db, user, workspace_id)
+    if workspace.status != "ready":
+        raise _bad_request("Workspace must be ready before asking questions")
+    active_job = _active_job_for(db, workspace.id)
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An active job is already running for this workspace ({active_job.id})",
+        )
+
+    message = body.message.strip()
+    if not message:
+        raise _bad_request("message cannot be empty")
+
+    node: Node | None = None
+    if body.node_id is not None:
+        node = db.scalars(
+            select(Node).where(
+                Node.id == body.node_id,
+                Node.workspace_id == workspace.id,
+            )
+        ).first()
+        if node is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Node not found in workspace",
+            )
+
+    if not workspace.tutor_agent_id:
+        raise _bad_request("Workspace has no tutor agent provisioned")
+
+    session = ensure_tutor_session(db, workspace, user, sarvam)
+    seed_summary: str | None = None
+    if session.seed_summary:
+        has_assistant_after = db.scalars(
+            select(Message.id)
+            .where(
+                Message.workspace_id == workspace.id,
+                Message.role == "assistant",
+                Message.created_at >= session.created_at,
+            )
+            .limit(1)
+        ).first()
+        if has_assistant_after is None:
+            seed_summary = session.seed_summary
+
+    ancestors = load_ancestors(db, node) if node is not None else []
+    prompt = build_tutor_prompt(
+        workspace,
+        node,
+        ancestors,
+        message,
+        seed_summary=seed_summary,
+    )
+
+    user_message = Message(
+        workspace_id=workspace.id,
+        node_id=node.id if node is not None else None,
+        role="user",
+        content=message,
+        citations=[],
+    )
+    db.add(user_message)
+    workspace.updated_at = utcnow()
+    db.commit()
+    db.refresh(user_message)
+
+    bind = db.get_bind()
+    workspace_id_value = workspace.id
+    session_id = session.session_id
+    node_id_value = node.id if node is not None else None
+    return StreamingResponse(
+        stream_tutor_response(
+            bind=bind,
+            workspace_id=workspace_id_value,
+            session_id=session_id,
+            prompt=prompt,
+            node_id=node_id_value,
+            sarvam=sarvam,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.db import make_engine, make_session_factory
+from app.services.documents import add_document
 from app.services.expansion import expand_node
 from app.services.jobs import JobHandler, claim_next_job, execute_job
 from app.services.provisioning import bootstrap_workspace
@@ -23,6 +24,7 @@ def default_handlers() -> Mapping[str, JobHandler]:
     return {
         "bootstrap_workspace": bootstrap_workspace,
         "expand_node": expand_node,
+        "add_document": add_document,
     }
 
 

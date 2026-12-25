@@ -80,13 +80,24 @@ export interface SourceRecord {
   created_at: string
 }
 
+export interface CitationRecord {
+  cite_id?: string | null
+  type?: string | null
+  kind?: 'document' | 'web' | string
+  title?: string
+  url?: string | null
+  document_id?: string | null
+  location?: string | null
+  quote?: string | null
+}
+
 export interface MessageRecord {
   id: string
   workspace_id: string
   node_id: string | null
   role: 'user' | 'assistant' | 'system' | string
   content: string
-  citations: unknown[]
+  citations: CitationRecord[]
   created_at: string
 }
 
@@ -146,4 +157,19 @@ export interface WorkspaceCreateResponse {
 
 export interface JobEnqueuedResponse {
   job_id: string
+}
+
+export interface AddDocumentResponse {
+  job_id: string
+  session_will_restart: boolean
+}
+
+export interface TranscribeResponse {
+  transcript: string
+  language_code: string | null
+}
+
+export interface AskDonePayload {
+  message_id: string
+  citations: CitationRecord[]
 }

@@ -169,5 +169,15 @@ class ExpandRequest(BaseModel):
     question: str | None = Field(default=None, max_length=2000)
 
 
+class AskRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    node_id: uuid.UUID | None = None
+
+
 class JobEnqueuedResponse(BaseModel):
     job_id: uuid.UUID
+
+
+class AddDocumentResponse(BaseModel):
+    job_id: uuid.UUID
+    session_will_restart: bool

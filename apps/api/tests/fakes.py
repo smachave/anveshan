@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -57,6 +58,16 @@ DEFAULT_INITIAL_PATCH: dict[str, Any] = {
 }
 
 
+class _FakeTutorStream:
+    def __init__(self, events: list[dict[str, Any]], response_id: str) -> None:
+        self._events = events
+        self.response_id = response_id
+        self.last_event_id = "evt-1"
+
+    def __iter__(self):
+        return iter(self._events)
+
+
 class FakeSarvamService:
     """In-memory stand-in for SarvamService used by provisioning tests."""
 
@@ -80,6 +91,16 @@ class FakeSarvamService:
         self.builder_output_skipped: str | None = None
         self.builder_turn_limit: dict[str, Any] | None = None
         self.fail_builder_turn: Exception | None = None
+        self.tutor_events: list[dict[str, Any]] | None = None
+        self.tutor_events_queue: list[list[dict[str, Any]]] = []
+        self.fail_tutor_turn: Exception | None = None
+        self.tutor_response_counter = 0
+        self.transcribe_result: Any = SimpleNamespace(
+            transcript="hello world", language_code="en-IN"
+        )
+        self.fail_transcribe: Exception | None = None
+        self.speak_audio: bytes = b"RIFFfake-wav"
+        self.fail_speak: Exception | None = None
 
     def create_knowledge_base(self, name: str, description: str | None = None) -> str:
         self.calls.append(("create_knowledge_base", {"name": name, "description": description}))
@@ -305,6 +326,87 @@ class FakeSarvamService:
                 else None
             ),
         )
+
+    def _default_tutor_events(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "data-citations",
+                "data": {
+                    "citations": [
+                        {
+                            "cite_id": "kb-1",
+                            "type": "kb",
+                            "label": "notes.txt",
+                            "page": 1,
+                        }
+                    ]
+                },
+            },
+            {"type": "text-delta", "delta": "Hello "},
+            {"type": "text-delta", "delta": "world"},
+            {"type": "text-delta", "delta": "[cite:kb-1]"},
+            {"type": "finish", "finishReason": "stop"},
+        ]
+
+    @contextmanager
+    def stream_turn(self, session_id: str, input_text: str):
+        self.calls.append(
+            (
+                "stream_turn",
+                {"session_id": session_id, "input": input_text},
+            )
+        )
+        if self.fail_tutor_turn is not None:
+            raise self.fail_tutor_turn
+        if self.tutor_events_queue:
+            events = self.tutor_events_queue.pop(0)
+        elif self.tutor_events is not None:
+            events = self.tutor_events
+        else:
+            events = self._default_tutor_events()
+        self.tutor_response_counter += 1
+        yield _FakeTutorStream(
+            copy.deepcopy(events),
+            response_id=f"tutor-response-{self.tutor_response_counter}",
+        )
+
+    def transcribe(
+        self,
+        audio: bytes,
+        *,
+        filename: str = "audio.webm",
+        content_type: str = "audio/webm",
+        language_code: str = "unknown",
+    ) -> Any:
+        self.calls.append(
+            (
+                "transcribe",
+                {
+                    "size": len(audio),
+                    "filename": filename,
+                    "content_type": content_type,
+                    "language_code": language_code,
+                },
+            )
+        )
+        if self.fail_transcribe is not None:
+            raise self.fail_transcribe
+        return self.transcribe_result
+
+    def speak(self, text: str, language_code: str, speaker: str) -> bytes:
+        self.calls.append(
+            (
+                "speak",
+                {
+                    "text": text,
+                    "language_code": language_code,
+                    "speaker": speaker,
+                },
+            )
+        )
+        if self.fail_speak is not None:
+            raise self.fail_speak
+        return self.speak_audio
 
     def close(self) -> None:
         pass

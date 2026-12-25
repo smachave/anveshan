@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
-import type { NodeRecord, SourceRecord, Workspace } from '../types'
+import type {
+  MessageRecord,
+  NodeRecord,
+  SourceRecord,
+  Workspace,
+} from '../types'
+import ChatPanel from './ChatPanel'
 import MarkdownText from './MarkdownText'
+import SpeakerButton from './SpeakerButton'
 
 export interface QuestionPrefill {
   nodeId: string
@@ -23,6 +30,9 @@ interface GuidePanelProps {
   onRetryExpansion?: () => void
   prefillQuestion?: QuestionPrefill | null
   onPrefillQuestion?: (nodeId: string, question: string) => void
+  messages: MessageRecord[]
+  onRefreshChat?: () => void
+  chatDisabled?: boolean
 }
 
 const MAX_DEPTH = 5
@@ -127,6 +137,9 @@ export default function GuidePanel({
   onRetryExpansion,
   prefillQuestion = null,
   onPrefillQuestion,
+  messages,
+  onRefreshChat,
+  chatDisabled = false,
 }: GuidePanelProps) {
   const [question, setQuestion] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -178,9 +191,19 @@ export default function GuidePanel({
 
         {rootNode && (
           <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-              Root overview
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                Root overview
+              </p>
+              {rootNode.hook && (
+                <SpeakerButton
+                  text={rootNode.hook}
+                  languageCode={workspace.language_code}
+                  speaker={workspace.tts_speaker}
+                  workspaceId={workspace.id}
+                />
+              )}
+            </div>
             <p className="mt-1 text-sm leading-relaxed text-stone-700">
               {rootNode.hook}
             </p>
@@ -207,6 +230,15 @@ export default function GuidePanel({
           Select a branch on the map to see its hook, suggested questions, and
           sources. Click the background to return to this overview.
         </p>
+
+        <ChatPanel
+          workspace={workspace}
+          messages={messages}
+          selectedNode={null}
+          onClearNodeContext={onClearSelection}
+          disabled={chatDisabled}
+          onRefresh={onRefreshChat}
+        />
       </aside>
     )
   }
@@ -325,9 +357,19 @@ export default function GuidePanel({
       </div>
 
       <div className="mt-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-          Explanation and key points
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+            Explanation and key points
+          </h3>
+          {selectedNode.explanation && (
+            <SpeakerButton
+              text={selectedNode.explanation}
+              languageCode={workspace.language_code}
+              speaker={workspace.tts_speaker}
+              workspaceId={workspace.id}
+            />
+          )}
+        </div>
         {selectedNode.explanation ? (
           <div className="mt-2">
             <MarkdownText text={selectedNode.explanation} />
@@ -407,6 +449,15 @@ export default function GuidePanel({
       >
         ← Back to workspace overview
       </button>
+
+      <ChatPanel
+        workspace={workspace}
+        messages={messages}
+        selectedNode={selectedNode}
+        onClearNodeContext={onClearSelection}
+        disabled={chatDisabled}
+        onRefresh={onRefreshChat}
+      />
     </aside>
   )
 }

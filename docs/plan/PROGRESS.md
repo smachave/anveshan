@@ -2,9 +2,9 @@
 
 ## Current status
 
-- **Phase:** Phase 3 — Branch Expansion and Follow-ups (complete)
+- **Phase:** Phase 4 — Tutor Chat, Session Reset, and Voice (complete)
 - **Plan files written:** 2026-12-25
-- **Next step:** Start Phase 4 in a fresh session. Read `00-overview.md`, `PROGRESS.md`, and `05-phase-4-tutor-voice.md`.
+- **Next step:** Start Phase 5 in a fresh session. Read `00-overview.md`, `PROGRESS.md`, and `06-phase-5-polish-deploy.md`.
 
 ## Completed
 
@@ -68,6 +68,14 @@
 - Live E2E (real Sarvam + Neon dev): document workspace initial map 27.59s (5 nodes, 4 branches, 20 sources). Explore branch: 14.13s total (builder 11.02s), 4 children, 7 citations, usage input 43,997 / cached 41,216 / output 1,579 / web 0. Follow-up on a leaf child: 13.43s total (builder 10.96s), 4 children, 5 key points, 3 citations, usage input 28,602 / cached 26,496 / output 1,138 / web 0. Second expand while active returned `409` with the active job ID. All created Sarvam sessions/agents/KB and DB rows were cleaned up.
 - Live findings: the builder did not return 0 children for a simple one-sentence follow-up (it added 4 sub-topics), so “0 children when no new sub-topic” is not reliably respected; document citations dedupe by `(kind, url/title, quote)` collapses multiple page citations with no quote into one source per node; per-child source refs matched reliably in the live run (each child got 1 document source) while the target kept its existing sources; `knowledge_bases.files.markdown` still returns `404 CHAT_NOT_FOUND`.
 
+### Phase 4 — Tutor Chat, Session Reset, and Voice
+
+- Backend: `app/services/tutor.py` (active tutor session lookup/creation/retirement/restart, compact seed summary from the last 8 messages + map outline, tutor prompt with workspace/mode/language/node context, SSE streaming with `delta`/`done`/`error`, streaming-safe `[cite:<id>]` marker stripping, citation normalization and resolution of reused `cite_id`s from prior assistant messages, persistence of user/assistant messages, no partial assistant message on error/disconnect). `app/services/documents.py` (`add_document` job, file type/size validation, upload to an existing KB without restart, web-only → hybrid KB create/attach + agent redeploy + tutor session restart, idempotent retry, non-fatal failure handling). `app/services/voice.py` (Markdown stripping for TTS). `app/routers/voice.py` (`POST /api/voice/transcribe`, `POST /api/voice/speak`). `POST /api/workspaces/{id}/ask` and `POST /api/workspaces/{id}/documents` implemented; worker registers `add_document`; `add_document` is non-fatal and adds a notice on failure.
+- Frontend: `ChatPanel` (streaming chat bubbles, Markdown, citation chips, node context chip with clear, disabled while a map job is running or a tutor turn is streaming, error/retry), `SpeakerButton` (TTS playback with loading/playing/error states, stops previous audio), `useVoiceRecorder` (MediaRecorder push-to-talk, elapsed timer, 60s auto-stop, transcription into input without auto-send, permission/STT errors), `AddSourceModal` (dropzone, validation, upload progress), session reset banner with client-side localStorage dismissal, enabled “Add source” button, speaker button on guide explanations, chat wired into `GuidePanel`; language selector updates `language_code` + `tts_speaker`.
+- Tests: 88 backend tests pass (22 new: tutor session lifecycle/seeding/streaming/citations/errors, add-document existing KB/web→hybrid/idempotency/failure, STT/TTS endpoints); 28 frontend tests pass (9 new: streaming chat, node context, session reset banner, push-to-talk + permission error, speaker playback/loading, guide explanation speaker, language selector, add source modal); `npm run build` passes.
+- Live E2E (real Sarvam + Neon dev): document bootstrap 20.74s (5 nodes, 5 sources); general tutor chat 13.29s (1 citation, messages persisted); node-context chat 6.86s (`node_id` persisted on both messages); add second document to existing KB 7.55s (session unchanged, epoch unchanged, 2 documents ready) and follow-up about the new document 5.3s (correct answer, 1 citation); web-only → hybrid first document 10.79s (KB attached, mode hybrid, session restarted, epoch incremented, `session_restarted` notice, seed summary 1,354 chars) and first post-restart question 5.64s (correct answer); TTS English 3.45s / 162,332 bytes WAV, Hindi 2.2s / 197,612 bytes WAV; STT English 1.73s exact transcript; cleanup returned 204 for both workspaces.
+- Live findings: `knowledge_bases.files.markdown` still returns `404 CHAT_NOT_FOUND` (outline fetch logs a warning and continues); tutor streaming citations arrived in `data-citations` and were normalized to document sources; the first post-restart turn used seed context and answered from the newly added document; `[cite:<id>]` markers were stripped from streamed and persisted text.
+
 ## Locked decisions
 
 | Decision | Value |
@@ -101,21 +109,30 @@
 | Expand source dedupe | Per node by `(kind, url/title, quote)`; per-child `source_refs` matched when reliable, otherwise all turn citations |
 | Expand idempotency | Check `job.result` and children with `created_by_job_id == job.id` before inserting |
 | Markdown rendering | Lightweight `MarkdownText` component (no new dependency) |
+| Tutor session seeding | `seed_summary` stored on the new session; prepended only on the first turn (no assistant message after `session.created_at`) |
+| Tutor citations | Collect `data-citations`; resolve reused `cite_id`s from prior assistant messages in the workspace; strip `[cite:<id>]` markers |
+| Add document existing KB | Upload to the same KB; no agent redeploy or tutor session restart |
+| Add document web-only | Create/attach KB, redeploy builder + tutor, mode → `hybrid`, restart tutor session + `session_restarted` notice |
+| Add document failure | Non-fatal; workspace stays `ready`, document marked `failed`, notice added |
+| Voice limits | STT 10 MB server limit + 60s client auto-stop; TTS 1,500 chars after Markdown strip; optional `workspace_id` for workspace speaker |
+| Session reset banner | Client-side dismissal stored in `localStorage` keyed by workspace |
+| Tutor stream errors | SSE `error` event; user message kept, no partial assistant message saved |
 
 ## Open questions / risks
 
 - Tutor `sarvam-105b` sometimes appends an English meta sentence after Hindi/Tamil answers; prompt it to respond only in the target language.
-- Later tutor turns may reuse a `[cite:<id>]` marker without re-emitting a `data-citations` event; collect citations across the session or resolve `cite_id` via the KB citation endpoints.
+- Later tutor turns may reuse a `[cite:<id>]` marker without re-emitting a `data-citations` event; Phase 4 resolves these from prior assistant messages in the workspace by `cite_id` (KB citation endpoints not needed).
 - `turns.get().output_citations` is not populated for non-structured tutor/web/hybrid turns; collect citations from `data-citations` events and `data-output.data.citations`.
 - Are Vercel Daemons available on the account/plan? If not, use Vercel Queues push mode or synchronous generation.
 - Vercel Services and Daemons are beta; verify exact config in Phase 5.
-- Worker currently handles `bootstrap_workspace` and `expand_node`; Phase 4 adds `add_document`/`recap`.
+- Worker handles `bootstrap_workspace`, `expand_node`, and `add_document`; `recap` remains Phase 5.
 - Workspace page polls while workspace status is `queued`/`provisioning`/`ingesting`/`building_map` or an `active_job` exists; `ready` is the terminal success state.
 - Builder tends to add children even for simple follow-up questions; the “0 children when no new sub-topic” instruction is not reliably followed (live follow-up added 4 children). Consider stronger prompt wording or a server-side heuristic in a later phase.
 - Document citation dedupe by `(kind, url/title, quote)` collapses multiple page citations with no quote into one source per node; revisit if per-page source granularity is needed.
 - Sarvam `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` live for TXT and PDF (with/without `agent_id`); outline fetch logs a warning and continues with the KB alone. Revisit if Sarvam enables/fixes the parsed-markdown endpoint.
 - Document-mode structured citations arrive as `kb-tree` with generic label `content.md`; normalization maps them to the uploaded document filename. Watch citation shapes during Phase 3 expansion.
-- Voice wrapper methods (`transcribe`, `speak`) are implemented in `services/sarvam.py`; voice HTTP endpoints arrive in Phase 4.
+- Voice endpoints are implemented; STT duration is enforced via a 10 MB server size limit and a 60s client auto-stop (the server does not parse audio duration). TTS truncates stripped text to 1,500 characters.
+- Add-document retry after a partial failure past document-ready could add a duplicate `source_added` notice; not observed in the live run.
 - `sarvamai` 0.1.52 still lacks newer speaker IDs in its type literals; runtime accepts them (upgrade to 0.1.53+ when available).
 
 ## Phase tracker
@@ -126,7 +143,7 @@
 | 1 | `02-phase-1-foundation.md` | Complete |
 | 2 | `03-phase-2-ingestion-initial-map.md` | Complete |
 | 3 | `04-phase-3-expansion-followups.md` | Complete |
-| 4 | `05-phase-4-tutor-voice.md` | Not started |
+| 4 | `05-phase-4-tutor-voice.md` | Complete |
 | 5 | `06-phase-5-polish-deploy.md` | Not started |
 
 ## Session log
@@ -195,6 +212,15 @@
 - Known issues: builder added children on a simple follow-up instead of returning 0; document source dedupe collapses page citations without quotes; `knowledge_bases.files.markdown` still 404 `CHAT_NOT_FOUND`.
 - Files changed: `apps/api/app/schemas/workspace.py`, `apps/api/app/services/citations.py`, `apps/api/app/services/sarvam.py`, `apps/api/app/services/expansion.py` (new), `apps/api/app/services/jobs.py`, `apps/api/app/worker.py`, `apps/api/app/routers/workspaces.py`, `apps/api/tests/test_expansion.py` (new), `apps/api/tests/test_workspace_creation.py`, `apps/api/tests/test_auth_scoping.py`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/MarkdownText.tsx` (new), `apps/web/src/components/MindMapNode.tsx`, `apps/web/src/components/MindMapCanvas.tsx`, `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `apps/web/src/index.css`, `README.md`, `docs/plan/PROGRESS.md`.
 - Next: Phase 4 — tutor chat, add-document/session reset, voice.
+
+### 2026-12-26 — Phase 4 implementation
+
+- Implemented tutor session lifecycle, seed context, streaming `/ask` SSE with citation resolution and marker stripping, add-document flow (existing KB no restart; web-only → hybrid restart), STT/TTS endpoints, and chat/voice/add-source UI.
+- Tests: 88 backend passed (22 new); 28 frontend passed (9 new); `npm run build` passed.
+- Live E2E: document bootstrap 20.74s; general tutor chat 13.29s; node-context chat 6.86s; add second document to existing KB 7.55s (no restart) + follow-up 5.3s; web-only → hybrid 10.79s (session restarted, seed 1,354 chars) + post-restart question 5.64s; TTS English 3.45s / 162,332 bytes WAV, Hindi 2.2s / 197,612 bytes WAV; STT English 1.73s exact transcript; cleanup 204 for both workspaces.
+- Known issues: `knowledge_bases.files.markdown` still 404 `CHAT_NOT_FOUND`; STT duration enforced by 10 MB size + 60s client auto-stop; TTS truncates to 1,500 chars.
+- Files changed: `apps/api/app/main.py`, `apps/api/app/routers/workspaces.py`, `apps/api/app/routers/voice.py` (new), `apps/api/app/schemas/workspace.py`, `apps/api/app/schemas/voice.py` (new), `apps/api/app/services/tutor.py` (new), `apps/api/app/services/documents.py` (new), `apps/api/app/services/voice.py` (new), `apps/api/app/services/provisioning.py`, `apps/api/app/services/jobs.py`, `apps/api/app/worker.py`, `apps/api/tests/fakes.py`, `apps/api/tests/test_tutor.py` (new), `apps/api/tests/test_add_document.py` (new), `apps/api/tests/test_voice.py` (new), `apps/api/tests/test_workspace_creation.py`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/ChatPanel.tsx` (new), `apps/web/src/components/SpeakerButton.tsx` (new), `apps/web/src/components/useVoiceRecorder.ts` (new), `apps/web/src/components/AddSourceModal.tsx` (new), `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/components/WorkspaceHeader.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `apps/web/src/test/setup.ts`, `apps/web/vite.config.ts`, `README.md`, `docs/plan/PROGRESS.md`.
+- Next: Phase 5 — recap, polish, Vercel deployment, demo seed.
 
 ## How to update this file
 

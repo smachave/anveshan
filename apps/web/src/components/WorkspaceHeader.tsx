@@ -8,6 +8,8 @@ interface WorkspaceHeaderProps {
   onLanguageChange: (languageCode: string) => void
   languageUpdating?: boolean
   languageError?: string | null
+  onAddSource?: () => void
+  addSourceDisabled?: boolean
 }
 
 export default function WorkspaceHeader({
@@ -16,6 +18,8 @@ export default function WorkspaceHeader({
   onLanguageChange,
   languageUpdating = false,
   languageError = null,
+  onAddSource,
+  addSourceDisabled = false,
 }: WorkspaceHeaderProps) {
   const explored = nodes.filter((node) => Boolean(node.explored_at)).length
   const total = nodes.length
@@ -38,9 +42,14 @@ export default function WorkspaceHeader({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled
-            title="Adding sources arrives in Phase 4"
-            className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-400"
+            onClick={onAddSource}
+            disabled={addSourceDisabled || !onAddSource}
+            title={
+              addSourceDisabled
+                ? 'Wait for the current job to finish'
+                : 'Add a document to this workspace'
+            }
+            className="rounded-lg border border-moss/40 bg-white px-3 py-1.5 text-xs font-semibold text-moss transition hover:bg-leaf disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
           >
             Add source
           </button>

@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 JobHandler = Callable[[Session, Job, SarvamService, Storage], dict[str, Any]]
 
 # Job types whose failure should not put the whole workspace into the error state.
-NON_FATAL_JOB_TYPES = {"expand_node"}
+NON_FATAL_JOB_TYPES = {"expand_node", "add_document"}
 
 
 class UnrecoverableJobError(RuntimeError):
@@ -112,13 +112,17 @@ def execute_job(
                     if workspace is not None:
                         if job.type in NON_FATAL_JOB_TYPES:
                             workspace.updated_at = utcnow()
+                            if job.type == "expand_node":
+                                message = f"Could not expand branch: {str(exc)[:500]}"
+                            elif job.type == "add_document":
+                                message = f"Could not add document: {str(exc)[:500]}"
+                            else:
+                                message = f"Job failed: {str(exc)[:500]}"
                             db.add(
                                 WorkspaceEvent(
                                     workspace_id=workspace.id,
                                     type="info",
-                                    message=(
-                                        f"Could not expand branch: {str(exc)[:500]}"
-                                    ),
+                                    message=message,
                                 )
                             )
                         else:

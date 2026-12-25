@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { expandNode, getWorkspace, retryWorkspace, updateWorkspace } from '../api/client'
+import AddSourceModal from '../components/AddSourceModal'
 import GuidePanel, { type QuestionPrefill } from '../components/GuidePanel'
 import MindMapCanvas, { type FocusRequest } from '../components/MindMapCanvas'
 import WorkspaceHeader from '../components/WorkspaceHeader'
@@ -87,6 +88,10 @@ export default function WorkspacePage() {
   )
   const [newNodeIds, setNewNodeIds] = useState<string[]>([])
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
+  const [addSourceOpen, setAddSourceOpen] = useState(false)
+  const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(
+    new Set(),
+  )
 
   const initializedRef = useRef(false)
   const knownNodeIdsRef = useRef<Set<string>>(new Set())
@@ -142,6 +147,44 @@ export default function WorkspacePage() {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!id) {
+      setDismissedEventIds(new Set())
+      return
+    }
+    try {
+      const raw = window.localStorage.getItem(`anveshan-dismissed-events-${id}`)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) {
+          setDismissedEventIds(new Set(parsed.map(String)))
+          return
+        }
+      }
+    } catch {
+      // Ignore storage failures and start with no dismissed events.
+    }
+    setDismissedEventIds(new Set())
+  }, [id])
+
+  function handleDismissSessionRestart(eventId: string) {
+    setDismissedEventIds((previous) => {
+      const next = new Set(previous)
+      next.add(eventId)
+      if (id) {
+        try {
+          window.localStorage.setItem(
+            `anveshan-dismissed-events-${id}`,
+            JSON.stringify([...next]),
+          )
+        } catch {
+          // Dismissal still works for this session if storage is unavailable.
+        }
+      }
+      return next
+    })
+  }
 
   useEffect(() => {
     if (!snapshot) {
@@ -350,11 +393,36 @@ export default function WorkspacePage() {
     return null
   }
 
-  const { workspace, documents, nodes, sources, active_job, last_job, notices } =
-    snapshot
+  const {
+    workspace,
+    documents,
+    nodes,
+    sources,
+    messages,
+    active_job,
+    last_job,
+    notices,
+  } = snapshot
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
   const isPolling = POLLING_STATUSES.includes(workspace.status)
-  const progress = progressMessage(workspace)
+  const addingDocument = active_job?.type === 'add_document'
+  const showProgress = isPolling || Boolean(addingDocument)
+  const progress =
+    addingDocument && !isPolling
+      ? {
+          title: 'Adding your source…',
+          detail: 'Uploading and indexing the document for future questions.',
+        }
+      : progressMessage(workspace)
+  const sessionRestartNotice =
+    notices.find(
+      (notice) =>
+        notice.type === 'session_restarted' &&
+        !dismissedEventIds.has(notice.id),
+    ) ?? null
+  const visibleNotices = notices.filter(
+    (notice) => notice.type !== 'session_restarted',
+  )
 
   const activeExpandJob =
     active_job?.type === 'expand_node' ? active_job : null
@@ -405,15 +473,34 @@ export default function WorkspacePage() {
         </Link>
       </div>
 
+      {sessionRestartNotice && (
+        <section
+          role="status"
+          data-testid="session-reset-banner"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          <p>{sessionRestartNotice.message}</p>
+          <button
+            type="button"
+            onClick={() => handleDismissSessionRestart(sessionRestartNotice.id)}
+            className="shrink-0 font-semibold underline"
+          >
+            Dismiss
+          </button>
+        </section>
+      )}
+
       <WorkspaceHeader
         workspace={workspace}
         nodes={nodes}
         onLanguageChange={(code) => void handleLanguageChange(code)}
         languageUpdating={languageUpdating}
         languageError={languageError}
+        onAddSource={() => setAddSourceOpen(true)}
+        addSourceDisabled={workspace.status !== 'ready' || Boolean(active_job)}
       />
 
-      {isPolling && (
+      {showProgress && (
         <section
           className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-900"
           aria-live="polite"
@@ -537,17 +624,20 @@ export default function WorkspacePage() {
             onRetryExpansion={handleRetryExpansion}
             prefillQuestion={prefillQuestion}
             onPrefillQuestion={handlePrefillQuestion}
+            messages={messages}
+            onRefreshChat={() => setReloadKey((key) => key + 1)}
+            chatDisabled={actionsDisabled}
           />
         </div>
       )}
 
-      {notices.length > 0 && (
+      {visibleNotices.length > 0 && (
         <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
             Notices
           </h2>
           <ul className="mt-3 space-y-2 text-sm text-stone-600">
-            {notices.map((notice) => (
+            {visibleNotices.map((notice) => (
               <li key={notice.id} className="flex items-start gap-2">
                 <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-moss" />
                 <span>{notice.message}</span>
@@ -577,6 +667,16 @@ export default function WorkspacePage() {
           </ul>
         </details>
       )}
+
+      <AddSourceModal
+        workspaceId={workspace.id}
+        open={addSourceOpen}
+        onClose={() => setAddSourceOpen(false)}
+        onUploaded={() => {
+          setAddSourceOpen(false)
+          setReloadKey((key) => key + 1)
+        }}
+      />
     </div>
   )
 }

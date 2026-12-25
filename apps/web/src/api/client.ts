@@ -1,5 +1,8 @@
 import type {
+  AddDocumentResponse,
+  AskDonePayload,
   JobEnqueuedResponse,
+  TranscribeResponse,
   Workspace,
   WorkspaceCreateResponse,
   WorkspaceSnapshot,
@@ -15,6 +18,23 @@ export class ApiError extends Error {
   }
 }
 
+async function buildApiError(response: Response): Promise<ApiError> {
+  let message = `Request failed (${response.status})`
+  try {
+    const data = await response.json()
+    if (typeof data?.detail === 'string') {
+      message = data.detail
+    } else if (Array.isArray(data?.detail)) {
+      message = data.detail
+        .map((item: { msg?: string }) => item.msg ?? JSON.stringify(item))
+        .join('; ')
+    }
+  } catch {
+    // Keep the generic message when the body is not JSON.
+  }
+  return new ApiError(message, response.status)
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     credentials: 'include',
@@ -22,20 +42,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
 
   if (!response.ok) {
-    let message = `Request failed (${response.status})`
-    try {
-      const data = await response.json()
-      if (typeof data?.detail === 'string') {
-        message = data.detail
-      } else if (Array.isArray(data?.detail)) {
-        message = data.detail
-          .map((item: { msg?: string }) => item.msg ?? JSON.stringify(item))
-          .join('; ')
-      }
-    } catch {
-      // Keep the generic message when the body is not JSON.
-    }
-    throw new ApiError(message, response.status)
+    throw await buildApiError(response)
   }
 
   if (response.status === 204) {
@@ -94,4 +101,158 @@ export function expandNode(
       question: trimmed ? trimmed : null,
     }),
   })
+}
+
+export function addDocument(
+  workspaceId: string,
+  file: File,
+): Promise<AddDocumentResponse> {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<AddDocumentResponse>(`/workspaces/${workspaceId}/documents`, {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+export interface AskStreamHandlers {
+  onDelta?: (text: string) => void
+  signal?: AbortSignal
+}
+
+export async function streamAsk(
+  workspaceId: string,
+  body: { message: string; node_id?: string | null },
+  handlers: AskStreamHandlers = {},
+): Promise<AskDonePayload> {
+  const response = await fetch(`/api/workspaces/${workspaceId}/ask`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: handlers.signal,
+  })
+  if (!response.ok) {
+    throw await buildApiError(response)
+  }
+  if (!response.body) {
+    throw new ApiError('Streaming is not supported by this browser.', 500)
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const state: { done: AskDonePayload | null; error: Error | null } = {
+    done: null,
+    error: null,
+  }
+
+  const processBlock = (block: string) => {
+    let event = 'message'
+    const dataLines: string[] = []
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) {
+        event = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim())
+      }
+    }
+    if (dataLines.length === 0) {
+      return
+    }
+    let payload: Record<string, unknown>
+    try {
+      payload = JSON.parse(dataLines.join('\n')) as Record<string, unknown>
+    } catch {
+      return
+    }
+    if (event === 'delta') {
+      if (typeof payload.text === 'string' && payload.text) {
+        handlers.onDelta?.(payload.text)
+      }
+    } else if (event === 'done') {
+      state.done = {
+        message_id: String(payload.message_id ?? ''),
+        citations: Array.isArray(payload.citations)
+          ? (payload.citations as AskDonePayload['citations'])
+          : [],
+      }
+    } else if (event === 'error') {
+      state.error = new Error(
+        typeof payload.message === 'string'
+          ? payload.message
+          : 'Tutor failed to respond.',
+      )
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) {
+        break
+      }
+      buffer += decoder.decode(value, { stream: true })
+      buffer = buffer.replace(/\r\n/g, '\n')
+      let boundary = buffer.indexOf('\n\n')
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary)
+        buffer = buffer.slice(boundary + 2)
+        processBlock(block)
+        if (state.error) {
+          throw state.error
+        }
+        boundary = buffer.indexOf('\n\n')
+      }
+    }
+    buffer += decoder.decode()
+    buffer = buffer.replace(/\r\n/g, '\n')
+    if (buffer.trim()) {
+      processBlock(buffer.trim())
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  if (state.error) {
+    throw state.error
+  }
+  if (!state.done) {
+    throw new Error('Tutor response ended unexpectedly.')
+  }
+  return state.done
+}
+
+export function transcribeAudio(
+  audio: Blob,
+  filename = 'recording.webm',
+  languageCode?: string,
+): Promise<TranscribeResponse> {
+  const formData = new FormData()
+  formData.append('audio', audio, filename)
+  if (languageCode) {
+    formData.append('language_code', languageCode)
+  }
+  return request<TranscribeResponse>('/voice/transcribe', {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+export async function speakText(body: {
+  text: string
+  language_code: string
+  speaker?: string | null
+  workspace_id?: string
+}): Promise<Blob> {
+  const response = await fetch('/api/voice/speak', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw await buildApiError(response)
+  }
+  return response.blob()
 }

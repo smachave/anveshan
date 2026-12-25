@@ -11,19 +11,21 @@ from app.config import get_settings
 from app.models import (
     Document,
     Job,
-    SarvamSession,
+    User,
     Workspace,
     WorkspaceEvent,
     utcnow,
 )
+from app.services.documents import maybe_fetch_outline
 from app.services.jobs import UnrecoverableJobError
-from app.services.map_builder import build_outline, generate_initial_map
+from app.services.map_builder import generate_initial_map
 from app.services.sarvam import (
     SarvamService,
     build_builder_spec,
     build_tutor_spec,
 )
 from app.services.storage import Storage
+from app.services.tutor import create_tutor_session, get_active_tutor_session
 
 logger = logging.getLogger(__name__)
 
@@ -34,38 +36,6 @@ def _short_id(workspace_id: uuid.UUID) -> str:
 
 def _add_event(db: Session, workspace_id: uuid.UUID, event_type: str, message: str) -> None:
     db.add(WorkspaceEvent(workspace_id=workspace_id, type=event_type, message=message))
-
-
-def _maybe_fetch_outline(
-    db: Session,
-    workspace: Workspace,
-    document: Document,
-    sarvam: SarvamService,
-) -> None:
-    """Fetch parsed markdown and store a compact outline; never fail the job."""
-    if (
-        document.parsed_outline is not None
-        or not document.sarvam_file_id
-        or not workspace.kb_id
-    ):
-        return
-    try:
-        markdown = sarvam.get_parsed_markdown(
-            workspace.kb_id, document.sarvam_file_id
-        )
-        outline, truncated = build_outline(markdown)
-        if outline:
-            document.parsed_outline = {
-                "text": outline,
-                "char_count": len(outline),
-                "truncated": truncated,
-            }
-            document.updated_at = utcnow()
-            db.commit()
-    except Exception as exc:  # noqa: BLE001 - outline is best-effort
-        logger.warning(
-            "Failed to fetch parsed outline for %s: %s", document.filename, exc
-        )
 
 
 def _ensure_agent(
@@ -150,7 +120,7 @@ def bootstrap_workspace(
 
         for document in documents:
             if document.sarvam_file_id and document.status == "ready":
-                _maybe_fetch_outline(db, workspace, document, sarvam)
+                maybe_fetch_outline(db, workspace, document, sarvam)
                 continue
             try:
                 data = storage.read(document.storage_key)
@@ -202,7 +172,7 @@ def bootstrap_workspace(
                 f"Added {document.filename} to the knowledge base",
             )
             db.commit()
-            _maybe_fetch_outline(db, workspace, document, sarvam)
+            maybe_fetch_outline(db, workspace, document, sarvam)
 
     web_search = workspace.mode in ("web", "hybrid")
     kb_id = workspace.kb_id
@@ -238,31 +208,12 @@ def bootstrap_workspace(
     )
 
     # 4. Active tutor session.
-    active_session = db.scalars(
-        select(SarvamSession).where(
-            SarvamSession.workspace_id == workspace.id,
-            SarvamSession.status == "active",
-        )
-    ).first()
+    active_session = get_active_tutor_session(db, workspace)
     if active_session is None:
-        session_id = sarvam.create_tutor_session(
-            agent_id=tutor_id,
-            title=workspace.title,
-            end_user_id=str(workspace.user_id),
-            metadata={"workspace_id": str(workspace.id), "role": "tutor"},
-            idempotency_key=(
-                f"anveshan-tutor-{workspace.id}-epoch-{workspace.session_epoch}"
-            ),
-        )
-        active_session = SarvamSession(
-            workspace_id=workspace.id,
-            role="tutor",
-            session_id=session_id,
-            agent_version=tutor_version,
-            status="active",
-        )
-        db.add(active_session)
-        db.commit()
+        user = db.get(User, workspace.user_id)
+        if user is None:
+            raise UnrecoverableJobError("Workspace owner not found")
+        active_session = create_tutor_session(db, workspace, user, sarvam)
 
     # 5. Mark provisioned.
     workspace.status = "provisioned"

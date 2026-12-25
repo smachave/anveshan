@@ -186,9 +186,11 @@ def test_delete_workspace_cleans_up_sarvam_and_db(client, db_session, fake_sarva
     assert not (storage.base_dir / storage_key).exists()
 
 
-def test_stub_endpoints_return_501(client):
+def test_phase_4_endpoints_validate_requests(client):
     created = _create_document_workspace(client).json()
     workspace_id = created["workspace_id"]
-    for path in ("documents", "ask"):
-        response = client.post(f"/api/workspaces/{workspace_id}/{path}")
-        assert response.status_code == 501
+    # Workspace is still queued, so both endpoints reject it before body checks.
+    documents = client.post(f"/api/workspaces/{workspace_id}/documents")
+    assert documents.status_code == 422
+    ask = client.post(f"/api/workspaces/{workspace_id}/ask", json={"message": "Hi"})
+    assert ask.status_code == 400
