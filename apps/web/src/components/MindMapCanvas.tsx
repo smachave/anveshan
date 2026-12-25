@@ -205,8 +205,9 @@ export default function MindMapCanvas({
 
   return (
     <div
-      className="h-[560px] w-full overflow-hidden rounded-2xl border border-stone-200 bg-stone-50 shadow-sm"
+      className="h-[420px] w-full overflow-hidden rounded-2xl border border-stone-200 bg-stone-50 shadow-sm sm:h-[560px]"
       data-testid="mind-map-canvas"
+      aria-label="Mind map"
     >
       <ReactFlow
         nodes={flowNodes}
@@ -219,6 +220,7 @@ export default function MindMapCanvas({
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
+        onlyRenderVisibleElements
         panOnScroll
         onInit={(instance) => setFlowInstance(instance)}
         onPaneClick={onClearSelection}

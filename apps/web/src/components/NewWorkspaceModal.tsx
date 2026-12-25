@@ -9,6 +9,35 @@ interface NewWorkspaceModalProps {
   onCreated: (workspaceId: string) => void
 }
 
+const ACCEPTED_EXTENSIONS = [
+  '.pdf',
+  '.txt',
+  '.md',
+  '.markdown',
+  '.docx',
+  '.doc',
+  '.pptx',
+  '.epub',
+  '.html',
+  '.htm',
+  '.rtf',
+]
+const MAX_BYTES = 20 * 1024 * 1024
+
+function validateFile(file: File): string | null {
+  const lower = file.name.toLowerCase()
+  if (!ACCEPTED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
+    return `Unsupported file type. Allowed: ${ACCEPTED_EXTENSIONS.join(', ')}`
+  }
+  if (file.size === 0) {
+    return 'The selected file is empty.'
+  }
+  if (file.size > MAX_BYTES) {
+    return 'The selected file is too large (max 20 MB).'
+  }
+  return null
+}
+
 const MODES: { value: WorkspaceMode; label: string; hint: string }[] = [
   {
     value: 'document',
@@ -62,6 +91,10 @@ export default function NewWorkspaceModal({
     if (mode === 'document' || mode === 'hybrid') {
       if (!file) {
         return 'Please upload a document.'
+      }
+      const fileError = validateFile(file)
+      if (fileError) {
+        return fileError
       }
     }
     if (mode === 'web' && !prompt.trim()) {
@@ -178,8 +211,14 @@ export default function NewWorkspaceModal({
                   event.preventDefault()
                   const dropped = event.dataTransfer.files?.[0]
                   if (dropped) {
-                    setFile(dropped)
-                    setError(null)
+                    const fileError = validateFile(dropped)
+                    if (fileError) {
+                      setFile(null)
+                      setError(fileError)
+                    } else {
+                      setFile(dropped)
+                      setError(null)
+                    }
                   }
                 }}
               >
@@ -189,7 +228,17 @@ export default function NewWorkspaceModal({
                   type="file"
                   className="sr-only"
                   onChange={(event) => {
-                    setFile(event.target.files?.[0] ?? null)
+                    const selected = event.target.files?.[0] ?? null
+                    if (selected) {
+                      const fileError = validateFile(selected)
+                      if (fileError) {
+                        setFile(null)
+                        setError(fileError)
+                        event.target.value = ''
+                        return
+                      }
+                    }
+                    setFile(selected)
                     setError(null)
                   }}
                 />

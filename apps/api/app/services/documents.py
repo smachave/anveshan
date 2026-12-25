@@ -48,13 +48,18 @@ ALLOWED_DOCUMENT_EXTENSIONS = {
 }
 
 
-def validate_document_upload(filename: str, data: bytes) -> None:
+def validate_document_upload(
+    filename: str,
+    data: bytes,
+    *,
+    max_bytes: int | None = None,
+) -> None:
     if not data:
         raise ValueError("Uploaded file is empty")
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise ValueError(
-            f"File is too large (max {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB)"
-        )
+    limit = MAX_DOCUMENT_BYTES if max_bytes is None else max_bytes
+    if len(data) > limit:
+        limit_mb = limit / (1024 * 1024)
+        raise ValueError(f"File is too large (max {limit_mb:g} MB)")
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_DOCUMENT_EXTENSIONS:
         allowed = ", ".join(sorted(ALLOWED_DOCUMENT_EXTENSIONS))

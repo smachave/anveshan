@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { expandNode, getWorkspace, retryWorkspace, updateWorkspace } from '../api/client'
+import {
+  expandNode,
+  getWorkspace,
+  requestRecap,
+  retryWorkspace,
+  updateWorkspace,
+} from '../api/client'
 import AddSourceModal from '../components/AddSourceModal'
+import ChatPanel from '../components/ChatPanel'
 import GuidePanel, { type QuestionPrefill } from '../components/GuidePanel'
 import MindMapCanvas, { type FocusRequest } from '../components/MindMapCanvas'
+import OutlineList from '../components/OutlineList'
 import WorkspaceHeader from '../components/WorkspaceHeader'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import type { Workspace, WorkspaceSnapshot, WorkspaceStatus } from '../types'
 
 const POLLING_STATUSES: WorkspaceStatus[] = [
@@ -92,6 +101,10 @@ export default function WorkspacePage() {
   const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(
     new Set(),
   )
+  const [recapSubmitting, setRecapSubmitting] = useState(false)
+  const [recapError, setRecapError] = useState<string | null>(null)
+  const [mobileTab, setMobileTab] = useState<'map' | 'guide' | 'chat'>('map')
+  const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   const initializedRef = useRef(false)
   const knownNodeIdsRef = useRef<Set<string>>(new Set())
@@ -361,6 +374,24 @@ export default function WorkspacePage() {
     }
   }
 
+  async function handleRecap() {
+    if (!id) {
+      return
+    }
+    setRecapError(null)
+    setRecapSubmitting(true)
+    try {
+      await requestRecap(id)
+      setReloadKey((key) => key + 1)
+    } catch (err) {
+      setRecapError(
+        err instanceof Error ? err.message : 'Could not create recap.',
+      )
+    } finally {
+      setRecapSubmitting(false)
+    }
+  }
+
   if (loading && !snapshot) {
     return (
       <p className="text-sm text-stone-500" role="status">
@@ -402,18 +433,25 @@ export default function WorkspacePage() {
     active_job,
     last_job,
     notices,
+    recap,
   } = snapshot
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
   const isPolling = POLLING_STATUSES.includes(workspace.status)
   const addingDocument = active_job?.type === 'add_document'
-  const showProgress = isPolling || Boolean(addingDocument)
+  const creatingRecap = active_job?.type === 'recap'
+  const showProgress = isPolling || Boolean(addingDocument) || creatingRecap
   const progress =
     addingDocument && !isPolling
       ? {
           title: 'Adding your source…',
           detail: 'Uploading and indexing the document for future questions.',
         }
-      : progressMessage(workspace)
+      : creatingRecap && !isPolling
+        ? {
+            title: 'Creating your recap…',
+            detail: 'Summarizing explored branches and writing recall questions.',
+          }
+        : progressMessage(workspace)
   const sessionRestartNotice =
     notices.find(
       (notice) =>
@@ -444,6 +482,22 @@ export default function WorkspacePage() {
     (failedExpandJob
       ? failedExpandJob.error_message ?? 'Could not expand this branch.'
       : null)
+  const failedRecapJob =
+    last_job && last_job.type === 'recap' && last_job.status === 'failed'
+      ? last_job
+      : null
+  const recapFailure =
+    recapError ??
+    (failedRecapJob
+      ? failedRecapJob.error_message ?? 'Could not create recap.'
+      : null)
+  const exploredCount = nodes.filter((node) => Boolean(node.explored_at)).length
+  const recapDisabled =
+    workspace.status !== 'ready' ||
+    Boolean(active_job) ||
+    recapSubmitting ||
+    exploredCount === 0
+  const recapLoading = recapSubmitting || creatingRecap
 
   function handleRetryExpansion() {
     if (failedExpandJob) {
@@ -490,6 +544,22 @@ export default function WorkspacePage() {
         </section>
       )}
 
+      {error && (
+        <section
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="shrink-0 font-semibold underline"
+          >
+            Try again
+          </button>
+        </section>
+      )}
+
       <WorkspaceHeader
         workspace={workspace}
         nodes={nodes}
@@ -498,7 +568,28 @@ export default function WorkspacePage() {
         languageError={languageError}
         onAddSource={() => setAddSourceOpen(true)}
         addSourceDisabled={workspace.status !== 'ready' || Boolean(active_job)}
+        onRecap={() => void handleRecap()}
+        recapDisabled={recapDisabled}
+        recapLoading={recapLoading}
       />
+
+      {recapFailure && (
+        <section
+          role="alert"
+          data-testid="recap-error"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <p>{recapFailure}</p>
+          <button
+            type="button"
+            onClick={() => void handleRecap()}
+            disabled={recapDisabled || recapLoading}
+            className="shrink-0 font-semibold underline disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Retry
+          </button>
+        </section>
+      )}
 
       {showProgress && (
         <section
@@ -597,38 +688,144 @@ export default function WorkspacePage() {
       )}
 
       {workspace.status === 'ready' && nodes.length > 0 && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <MindMapCanvas
-            nodes={nodes}
-            sources={sources}
-            selectedNodeId={selectedNodeId}
-            expandingNodeId={expandingNodeId}
-            newNodeIds={newNodeIds}
-            actionsDisabled={actionsDisabled}
-            focusRequest={focusRequest}
-            onSelectNode={handleSelectNode}
-            onClearSelection={() => setSelectedNodeId(null)}
-            onExplore={handleExploreFromNode}
-          />
-          <GuidePanel
-            workspace={workspace}
-            nodes={nodes}
-            sources={sources}
-            selectedNode={selectedNode}
-            onClearSelection={() => setSelectedNodeId(null)}
-            onSelectNode={handleSelectNode}
-            onExpand={(nodeId, question) => void handleExpand(nodeId, question)}
-            expandingNodeId={expandingNodeId}
-            actionsDisabled={actionsDisabled}
-            expansionError={expansionError}
-            onRetryExpansion={handleRetryExpansion}
-            prefillQuestion={prefillQuestion}
-            onPrefillQuestion={handlePrefillQuestion}
-            messages={messages}
-            onRefreshChat={() => setReloadKey((key) => key + 1)}
-            chatDisabled={actionsDisabled}
-          />
-        </div>
+        isDesktop ? (
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <MindMapCanvas
+              nodes={nodes}
+              sources={sources}
+              selectedNodeId={selectedNodeId}
+              expandingNodeId={expandingNodeId}
+              newNodeIds={newNodeIds}
+              actionsDisabled={actionsDisabled}
+              focusRequest={focusRequest}
+              onSelectNode={handleSelectNode}
+              onClearSelection={() => setSelectedNodeId(null)}
+              onExplore={handleExploreFromNode}
+            />
+            <GuidePanel
+              workspace={workspace}
+              nodes={nodes}
+              sources={sources}
+              selectedNode={selectedNode}
+              onClearSelection={() => setSelectedNodeId(null)}
+              onSelectNode={handleSelectNode}
+              onExpand={(nodeId, question) => void handleExpand(nodeId, question)}
+              expandingNodeId={expandingNodeId}
+              actionsDisabled={actionsDisabled}
+              expansionError={expansionError}
+              onRetryExpansion={handleRetryExpansion}
+              prefillQuestion={prefillQuestion}
+              onPrefillQuestion={handlePrefillQuestion}
+              messages={messages}
+              onRefreshChat={() => setReloadKey((key) => key + 1)}
+              chatDisabled={actionsDisabled}
+              recap={recap}
+            />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div
+              role="tablist"
+              aria-label="Workspace views"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-stone-200 bg-white p-1 shadow-sm"
+            >
+              {(
+                [
+                  { id: 'map', label: 'Map' },
+                  { id: 'guide', label: 'Guide' },
+                  { id: 'chat', label: 'Chat' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileTab === tab.id}
+                  onClick={() => setMobileTab(tab.id)}
+                  className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                    mobileTab === tab.id
+                      ? 'bg-moss text-white'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {mobileTab === 'map' && (
+              <div className="space-y-4">
+                <MindMapCanvas
+                  nodes={nodes}
+                  sources={sources}
+                  selectedNodeId={selectedNodeId}
+                  expandingNodeId={expandingNodeId}
+                  newNodeIds={newNodeIds}
+                  actionsDisabled={actionsDisabled}
+                  focusRequest={focusRequest}
+                  onSelectNode={handleSelectNode}
+                  onClearSelection={() => setSelectedNodeId(null)}
+                  onExplore={handleExploreFromNode}
+                />
+                <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                  <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
+                    Outline
+                  </h2>
+                  <p className="mt-1 text-xs text-stone-500">
+                    A text view of the map for small screens.
+                  </p>
+                  <div className="mt-3">
+                    <OutlineList
+                      nodes={nodes}
+                      sources={sources}
+                      selectedNodeId={selectedNodeId}
+                      onSelectNode={(nodeId) => {
+                        handleSelectNode(nodeId)
+                        setMobileTab('guide')
+                      }}
+                    />
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {mobileTab === 'guide' && (
+              <GuidePanel
+                workspace={workspace}
+                nodes={nodes}
+                sources={sources}
+                selectedNode={selectedNode}
+                onClearSelection={() => setSelectedNodeId(null)}
+                onSelectNode={handleSelectNode}
+                onExpand={(nodeId, question) => void handleExpand(nodeId, question)}
+                expandingNodeId={expandingNodeId}
+                actionsDisabled={actionsDisabled}
+                expansionError={expansionError}
+                onRetryExpansion={handleRetryExpansion}
+                prefillQuestion={prefillQuestion}
+                onPrefillQuestion={handlePrefillQuestion}
+                messages={messages}
+                onRefreshChat={() => setReloadKey((key) => key + 1)}
+                chatDisabled={actionsDisabled}
+                recap={recap}
+                showChat={false}
+              />
+            )}
+
+            {mobileTab === 'chat' && (
+              <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+                <ChatPanel
+                  workspace={workspace}
+                  messages={messages}
+                  selectedNode={selectedNode}
+                  onClearNodeContext={() => setSelectedNodeId(null)}
+                  disabled={actionsDisabled}
+                  onRefresh={() => setReloadKey((key) => key + 1)}
+                />
+              </section>
+            )}
+          </div>
+        )
       )}
 
       {visibleNotices.length > 0 && (

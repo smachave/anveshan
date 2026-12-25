@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_user, get_owned_workspace, get_sarvam_service, get_storage
 from app.languages import (
@@ -40,6 +41,7 @@ from app.schemas.workspace import (
     JobRead,
     MessageRead,
     NodeRead,
+    RecapRead,
     SarvamSessionRead,
     SourceRead,
     WorkspaceCreateResponse,
@@ -50,6 +52,7 @@ from app.schemas.workspace import (
 )
 from app.services.documents import validate_document_upload
 from app.services.jobs import enqueue_job
+from app.services.recap import get_latest_recap, recap_read_from_message
 from app.services.sarvam import SarvamService
 from app.services.storage import Storage
 from app.services.tutor import (
@@ -137,8 +140,14 @@ def create_workspace(
     if has_file and file is not None:
         safe_name = _safe_filename(file.filename or "document")
         file_bytes = file.file.read()
-        if not file_bytes:
-            raise _bad_request("Uploaded file is empty")
+        try:
+            validate_document_upload(
+                safe_name,
+                file_bytes,
+                max_bytes=get_settings().effective_max_upload_bytes,
+            )
+        except ValueError as exc:
+            raise _bad_request(str(exc)) from exc
         mime_type = (
             file.content_type
             or mimetypes.guess_type(safe_name)[0]
@@ -300,6 +309,7 @@ def get_workspace_snapshot(
         )
         .order_by(SarvamSession.created_at.desc())
     ).first()
+    recap_message = get_latest_recap(db, workspace)
 
     return WorkspaceSnapshot(
         workspace=WorkspaceRead.model_validate(workspace).model_copy(
@@ -313,6 +323,11 @@ def get_workspace_snapshot(
         last_job=JobRead.model_validate(last_job) if last_job else None,
         notices=[WorkspaceEventRead.model_validate(e) for e in notices],
         session=SarvamSessionRead.model_validate(session) if session else None,
+        recap=(
+            RecapRead(**recap_read_from_message(recap_message))
+            if recap_message is not None
+            else None
+        ),
     )
 
 
@@ -476,7 +491,11 @@ def add_document(
     safe_name = _safe_filename(file.filename or "document")
     data = file.file.read()
     try:
-        validate_document_upload(safe_name, data)
+        validate_document_upload(
+            safe_name,
+            data,
+            max_bytes=get_settings().effective_max_upload_bytes,
+        )
     except ValueError as exc:
         raise _bad_request(str(exc)) from exc
     mime_type = (
@@ -598,6 +617,59 @@ def expand_node(
             )
             .order_by(Job.created_at.desc())
         ).first()
+        detail = "An active job is already running for this workspace"
+        if active_job is not None:
+            detail += f" ({active_job.id})"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        ) from None
+    return JobEnqueuedResponse(job_id=job.id)
+
+
+@router.post(
+    "/{workspace_id}/recap",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobEnqueuedResponse,
+)
+def recap_workspace_endpoint(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> JobEnqueuedResponse:
+    workspace = get_owned_workspace(db, user, workspace_id)
+    if workspace.status != "ready":
+        raise _bad_request("Workspace must be ready before requesting a recap")
+    active_job = _active_job_for(db, workspace.id)
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An active job is already running for this workspace ({active_job.id})",
+        )
+    explored_count = (
+        db.scalar(
+            select(func.count(Node.id)).where(
+                Node.workspace_id == workspace.id,
+                Node.explored_at.is_not(None),
+            )
+        )
+        or 0
+    )
+    if explored_count == 0:
+        raise _bad_request("Explore at least one branch before requesting a recap")
+
+    try:
+        job = enqueue_job(
+            db,
+            job_type="recap",
+            workspace_id=workspace.id,
+            payload={},
+            max_attempts=2,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        active_job = _active_job_for(db, workspace.id)
         detail = "An active job is already running for this workspace"
         if active_job is not None:
             detail += f" ({active_job.id})"

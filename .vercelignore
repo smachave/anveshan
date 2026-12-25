@@ -1,0 +1,13 @@
+.env
+.env.*
+.vercel
+.git
+apps/api/.venv
+apps/api/data
+apps/api/.pytest_cache
+apps/api/tests
+apps/api/scripts
+apps/web/node_modules
+apps/web/dist
+**/__pycache__
+**/*.pyc

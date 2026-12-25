@@ -162,6 +162,7 @@ export default function AddSourceModal({
           </label>
           <p className="mt-2 text-xs text-stone-500">
             PDF, TXT, Markdown, DOCX, PPTX, EPUB, HTML, or RTF · max 20 MB
+            (4 MB on the hosted demo)
           </p>
         </div>
 

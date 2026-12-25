@@ -24,6 +24,7 @@ class Message(Base):
         UUID(as_uuid=True), ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True, index=True
     )
     role: Mapped[str] = mapped_column(String(20), nullable=False)
+    kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     citations: Mapped[list[Any]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")

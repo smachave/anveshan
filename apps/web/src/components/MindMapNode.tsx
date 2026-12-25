@@ -53,12 +53,14 @@ export default function MindMapNode({ data }: NodeProps<MindMapFlowNode>) {
         role="button"
         tabIndex={0}
         aria-pressed={selected}
+        aria-label={`${isRoot ? 'Root' : 'Branch'}: ${node.title}`}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
             onSelect(node.id)
           }
         }}
+        className="min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-moss focus-visible:ring-offset-2"
       >
         <div className="flex items-center justify-between gap-2">
           <span
@@ -84,11 +86,11 @@ export default function MindMapNode({ data }: NodeProps<MindMapFlowNode>) {
           </div>
         </div>
 
-        <h3 className="mt-1.5 text-sm font-semibold leading-snug text-ink">
+        <h3 className="mt-1.5 break-words text-sm font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
           {node.title}
         </h3>
         {node.hook && (
-          <p className="mt-1 line-clamp-2 text-xs leading-snug text-stone-600">
+          <p className="mt-1 line-clamp-2 break-words text-xs leading-snug text-stone-600 [overflow-wrap:anywhere]">
             {node.hook}
           </p>
         )}
@@ -102,6 +104,7 @@ export default function MindMapNode({ data }: NodeProps<MindMapFlowNode>) {
           <button
             type="button"
             disabled={exploreDisabled}
+            aria-label={`Explore ${node.title}`}
             onClick={(event) => {
               event.stopPropagation()
               onExplore(node.id)

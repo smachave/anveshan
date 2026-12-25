@@ -96,8 +96,17 @@ export interface MessageRecord {
   workspace_id: string
   node_id: string | null
   role: 'user' | 'assistant' | 'system' | string
+  kind?: string | null
   content: string
   citations: CitationRecord[]
+  created_at: string
+}
+
+export interface RecapRecord {
+  message_id: string
+  content: string
+  summary: string
+  recall_questions: string[]
   created_at: string
 }
 
@@ -148,6 +157,7 @@ export interface WorkspaceSnapshot {
   last_job: JobRecord | null
   notices: WorkspaceEventRecord[]
   session: SarvamSessionRecord | null
+  recap: RecapRecord | null
 }
 
 export interface WorkspaceCreateResponse {

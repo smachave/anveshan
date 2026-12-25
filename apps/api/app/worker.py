@@ -14,8 +14,9 @@ from app.services.documents import add_document
 from app.services.expansion import expand_node
 from app.services.jobs import JobHandler, claim_next_job, execute_job
 from app.services.provisioning import bootstrap_workspace
+from app.services.recap import recap_workspace
 from app.services.sarvam import SarvamService
-from app.services.storage import LocalStorage, Storage
+from app.services.storage import Storage, make_storage
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ def default_handlers() -> Mapping[str, JobHandler]:
         "bootstrap_workspace": bootstrap_workspace,
         "expand_node": expand_node,
         "add_document": add_document,
+        "recap": recap_workspace,
     }
 
 
@@ -92,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     # Avoid logging every HTTP request (including presigned upload URLs).
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+    logging.getLogger("httpcore2").setLevel(logging.WARNING)
     settings = get_settings()
     engine = make_engine(settings.database_url_direct)
     session_factory = make_session_factory(engine)
@@ -100,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         builder_model=settings.sarvam_builder_model,
         tutor_model=settings.sarvam_tutor_model,
     )
-    storage = LocalStorage(settings.upload_dir)
+    storage = make_storage(settings)
     try:
         run_worker(
             session_factory,

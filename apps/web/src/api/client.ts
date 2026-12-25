@@ -103,6 +103,12 @@ export function expandNode(
   })
 }
 
+export function requestRecap(workspaceId: string): Promise<JobEnqueuedResponse> {
+  return request<JobEnqueuedResponse>(`/workspaces/${workspaceId}/recap`, {
+    method: 'POST',
+  })
+}
+
 export function addDocument(
   workspaceId: string,
   file: File,

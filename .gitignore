@@ -25,6 +25,10 @@ data/
 apps/api/scripts/.spike_state.json
 apps/api/scripts/spike_results.json
 apps/api/scripts/spike_artifacts/
+apps/api/scripts/.demo_session.json
+
+# Vercel local metadata
+.vercel/
 
 # Browser automation artifacts
 .playwright-mcp/

@@ -6,6 +6,7 @@ import {
   addDocument,
   expandNode,
   getWorkspace,
+  requestRecap,
   retryWorkspace,
   speakText,
   streamAsk,
@@ -17,6 +18,7 @@ import type {
   JobRecord,
   MessageRecord,
   NodeRecord,
+  RecapRecord,
   SourceRecord,
   WorkspaceEventRecord,
   WorkspaceSnapshot,
@@ -28,6 +30,7 @@ vi.mock('../api/client', () => ({
   retryWorkspace: vi.fn(),
   updateWorkspace: vi.fn(),
   expandNode: vi.fn(),
+  requestRecap: vi.fn(),
   addDocument: vi.fn(),
   streamAsk: vi.fn(),
   transcribeAudio: vi.fn(),
@@ -130,6 +133,7 @@ function makeSnapshot(
     notices?: WorkspaceEventRecord[]
     activeJob?: JobRecord | null
     lastJob?: JobRecord | null
+    recap?: RecapRecord | null
   } = {},
 ): WorkspaceSnapshot {
   const withMap = options.withMap ?? status === 'ready'
@@ -195,6 +199,7 @@ function makeSnapshot(
     last_job: options.lastJob ?? null,
     notices: options.notices ?? [],
     session: null,
+    recap: options.recap ?? null,
   }
 }
 
@@ -214,6 +219,7 @@ describe('WorkspacePage', () => {
     vi.mocked(retryWorkspace).mockReset()
     vi.mocked(updateWorkspace).mockReset()
     vi.mocked(expandNode).mockReset()
+    vi.mocked(requestRecap).mockReset()
     vi.mocked(addDocument).mockReset()
     vi.mocked(streamAsk).mockReset()
     vi.mocked(transcribeAudio).mockReset()
@@ -869,6 +875,159 @@ describe('WorkspacePage', () => {
       }),
     )
     await waitFor(() => expect(select).toHaveValue('hi-IN'))
+  })
+
+  it('requests a recap and shows progress while the recap job runs', async () => {
+    const user = userEvent.setup()
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+    })
+    const explored = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      hook: 'Capturing sunlight in the thylakoid.',
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    const initial = makeSnapshot('ready', { nodes: [root, explored] })
+    const recapJob = makeJob({
+      id: 'job-recap',
+      type: 'recap',
+      status: 'running',
+      payload: {},
+      max_attempts: 2,
+    })
+    const running = makeSnapshot('ready', {
+      nodes: [root, explored],
+      activeJob: recapJob,
+      lastJob: recapJob,
+    })
+    vi.mocked(getWorkspace)
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue(running)
+    vi.mocked(requestRecap).mockResolvedValue({ job_id: 'job-recap' })
+    renderPage()
+
+    const button = await screen.findByTestId('recap-button')
+    expect(button).toBeEnabled()
+    await user.click(button)
+
+    await waitFor(() => expect(requestRecap).toHaveBeenCalledWith('ws-1'))
+    expect(await screen.findByText('Creating your recap…')).toBeInTheDocument()
+    expect(screen.getByTestId('recap-button')).toBeDisabled()
+  })
+
+  it('disables recap until a branch has been explored', async () => {
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    renderPage()
+
+    expect(await screen.findByTestId('recap-button')).toBeDisabled()
+  })
+
+  it('renders the recap summary, recall questions, and speaker button', async () => {
+    const user = userEvent.setup()
+    const recap: RecapRecord = {
+      message_id: 'msg-recap',
+      content:
+        '## Summary\n\nYou explored light reactions.\n\n## Recall questions\n1. What captures sunlight?\n2. Where does it happen?\n3. Why does it matter?',
+      summary: 'You explored light reactions.',
+      recall_questions: [
+        'What captures sunlight?',
+        'Where does it happen?',
+        'Why does it matter?',
+      ],
+      created_at: '2026-12-25T00:20:00Z',
+    }
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { recap }),
+    )
+    vi.mocked(speakText).mockResolvedValue(new Blob(['wav'], { type: 'audio/wav' }))
+    class FakeAudio {
+      onended: (() => void) | null = null
+      onerror: (() => void) | null = null
+      play = vi.fn().mockResolvedValue(undefined)
+      pause = vi.fn()
+    }
+    vi.stubGlobal('Audio', FakeAudio)
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn(() => 'blob:recap-audio'),
+      configurable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+    })
+    renderPage()
+
+    const card = await screen.findByTestId('recap-card')
+    expect(card).toHaveTextContent('You explored light reactions.')
+    expect(card).toHaveTextContent('Recall questions (3)')
+    expect(card).toHaveTextContent('What captures sunlight?')
+    await user.click(within(card).getByRole('button', { name: 'Listen' }))
+    await waitFor(() =>
+      expect(speakText).toHaveBeenCalledWith({
+        text: recap.content,
+        language_code: 'en-IN',
+        speaker: 'aparna_en_edtech',
+        workspace_id: 'ws-1',
+      }),
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('shows a recap error with a retry button', async () => {
+    const user = userEvent.setup()
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+    })
+    const explored = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      hook: 'Capturing sunlight in the thylakoid.',
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, explored] }),
+    )
+    vi.mocked(requestRecap)
+      .mockRejectedValueOnce(new Error('Recap service unavailable'))
+      .mockResolvedValueOnce({ job_id: 'job-recap-retry' })
+    renderPage()
+
+    await user.click(await screen.findByTestId('recap-button'))
+    const alert = await screen.findByTestId('recap-error')
+    expect(alert).toHaveTextContent('Recap service unavailable')
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(requestRecap).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows mobile tabs and an outline list on small screens', async () => {
+    const originalMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+      configurable: true,
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    renderPage()
+
+    expect(await screen.findByRole('tab', { name: 'Map' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Guide' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument()
+    const outline = screen.getByTestId('outline-list')
+    expect(outline).toHaveTextContent('Light Reactions')
+    expect(outline).toHaveTextContent('Calvin Cycle')
+
+    fireEvent.click(within(outline).getByRole('button', { name: /Light Reactions/ }))
+    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+
+    Object.defineProperty(window, 'matchMedia', {
+      value: originalMatchMedia,
+      configurable: true,
+    })
   })
 
   it('opens the add source modal and uploads a document', async () => {

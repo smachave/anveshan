@@ -7,7 +7,8 @@ from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 API_DIR = Path(__file__).resolve().parent.parent
-REPO_ROOT = API_DIR.parents[1]
+# In the worker container the app lives at /app, which has no grandparent.
+REPO_ROOT = API_DIR.parents[1] if len(API_DIR.parents) > 1 else API_DIR
 
 
 class Settings(BaseSettings):
@@ -26,6 +27,9 @@ class Settings(BaseSettings):
     session_secret: str = "dev-only-change-me"
     app_env: Literal["development", "production"] = "development"
     upload_dir: str = "./data/uploads"
+    blob_read_write_token: str = ""
+    blob_access: Literal["public", "private"] = "private"
+    max_upload_bytes: int = 0
     sarvam_builder_model: str = "deepseekv4.1-flash-1017"
     sarvam_tutor_model: str = "sarvam-105b"
 
@@ -36,6 +40,19 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
+
+    @property
+    def effective_max_upload_bytes(self) -> int:
+        """Document upload limit.
+
+        Vercel Functions cap request bodies at 4.5 MB, so production defaults
+        to 4 MB unless explicitly overridden. Local development keeps 20 MB.
+        """
+        if self.max_upload_bytes > 0:
+            return self.max_upload_bytes
+        if self.is_production:
+            return 4 * 1024 * 1024
+        return 20 * 1024 * 1024
 
 
 @lru_cache

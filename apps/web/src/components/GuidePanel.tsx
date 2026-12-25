@@ -3,6 +3,7 @@ import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
 import type {
   MessageRecord,
   NodeRecord,
+  RecapRecord,
   SourceRecord,
   Workspace,
 } from '../types'
@@ -33,9 +34,56 @@ interface GuidePanelProps {
   messages: MessageRecord[]
   onRefreshChat?: () => void
   chatDisabled?: boolean
+  recap?: RecapRecord | null
+  showChat?: boolean
 }
 
 const MAX_DEPTH = 5
+
+function RecapCard({
+  recap,
+  workspace,
+}: {
+  recap: RecapRecord
+  workspace: Workspace
+}) {
+  return (
+    <section
+      className="mt-4 rounded-xl border border-leaf bg-leaf/30 p-3"
+      data-testid="recap-card"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-moss">
+          Recap
+        </h3>
+        <SpeakerButton
+          text={recap.content}
+          languageCode={workspace.language_code}
+          speaker={workspace.tts_speaker}
+          workspaceId={workspace.id}
+        />
+      </div>
+      <div className="mt-2 text-sm leading-relaxed text-stone-700">
+        <MarkdownText text={recap.summary} />
+      </div>
+      {recap.recall_questions.length > 0 && (
+        <details
+          className="mt-3 rounded-lg border border-stone-200 bg-white/70 px-3 py-2"
+          data-testid="recap-questions"
+        >
+          <summary className="cursor-pointer text-xs font-semibold text-stone-700">
+            Recall questions ({recap.recall_questions.length})
+          </summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-stone-700">
+            {recap.recall_questions.map((question, index) => (
+              <li key={`${index}-${question}`}>{question}</li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </section>
+  )
+}
 
 function SourceList({ sources }: { sources: SourceRecord[] }) {
   if (sources.length === 0) {
@@ -140,6 +188,8 @@ export default function GuidePanel({
   messages,
   onRefreshChat,
   chatDisabled = false,
+  recap = null,
+  showChat = true,
 }: GuidePanelProps) {
   const [question, setQuestion] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -231,14 +281,18 @@ export default function GuidePanel({
           sources. Click the background to return to this overview.
         </p>
 
-        <ChatPanel
-          workspace={workspace}
-          messages={messages}
-          selectedNode={null}
-          onClearNodeContext={onClearSelection}
-          disabled={chatDisabled}
-          onRefresh={onRefreshChat}
-        />
+        {recap && <RecapCard recap={recap} workspace={workspace} />}
+
+        {showChat && (
+          <ChatPanel
+            workspace={workspace}
+            messages={messages}
+            selectedNode={null}
+            onClearNodeContext={onClearSelection}
+            disabled={chatDisabled}
+            onRefresh={onRefreshChat}
+          />
+        )}
       </aside>
     )
   }
@@ -450,14 +504,18 @@ export default function GuidePanel({
         ← Back to workspace overview
       </button>
 
-      <ChatPanel
-        workspace={workspace}
-        messages={messages}
-        selectedNode={selectedNode}
-        onClearNodeContext={onClearSelection}
-        disabled={chatDisabled}
-        onRefresh={onRefreshChat}
-      />
+      {recap && <RecapCard recap={recap} workspace={workspace} />}
+
+      {showChat && (
+        <ChatPanel
+          workspace={workspace}
+          messages={messages}
+          selectedNode={selectedNode}
+          onClearNodeContext={onClearSelection}
+          disabled={chatDisabled}
+          onRefresh={onRefreshChat}
+        />
+      )}
     </aside>
   )
 }

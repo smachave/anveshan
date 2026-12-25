@@ -104,8 +104,17 @@ class MessageRead(BaseModel):
     workspace_id: uuid.UUID
     node_id: uuid.UUID | None
     role: str
+    kind: str | None = None
     content: str
     citations: list[Any]
+    created_at: datetime
+
+
+class RecapRead(BaseModel):
+    message_id: uuid.UUID
+    content: str
+    summary: str
+    recall_questions: list[str] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -162,6 +171,7 @@ class WorkspaceSnapshot(BaseModel):
     last_job: JobRead | None = None
     notices: list[WorkspaceEventRead] = Field(default_factory=list)
     session: SarvamSessionRead | None = None
+    recap: RecapRead | None = None
 
 
 class ExpandRequest(BaseModel):

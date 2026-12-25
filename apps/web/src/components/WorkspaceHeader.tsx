@@ -10,6 +10,9 @@ interface WorkspaceHeaderProps {
   languageError?: string | null
   onAddSource?: () => void
   addSourceDisabled?: boolean
+  onRecap?: () => void
+  recapDisabled?: boolean
+  recapLoading?: boolean
 }
 
 export default function WorkspaceHeader({
@@ -20,9 +23,19 @@ export default function WorkspaceHeader({
   languageError = null,
   onAddSource,
   addSourceDisabled = false,
+  onRecap,
+  recapDisabled = false,
+  recapLoading = false,
 }: WorkspaceHeaderProps) {
   const explored = nodes.filter((node) => Boolean(node.explored_at)).length
   const total = nodes.length
+  const recapUnavailable = recapDisabled || explored === 0 || !onRecap
+  const recapTitle =
+    explored === 0
+      ? 'Explore a branch first to create a recap'
+      : recapDisabled
+        ? 'Wait for the current job to finish'
+        : 'Create a recap of the branches you have explored'
 
   return (
     <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -55,11 +68,13 @@ export default function WorkspaceHeader({
           </button>
           <button
             type="button"
-            disabled
-            title="Recap arrives in Phase 5"
-            className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-400"
+            onClick={onRecap}
+            disabled={recapUnavailable || recapLoading}
+            title={recapTitle}
+            data-testid="recap-button"
+            className="rounded-lg border border-moss/40 bg-white px-3 py-1.5 text-xs font-semibold text-moss transition hover:bg-leaf disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
           >
-            Recap
+            {recapLoading ? 'Creating recap…' : 'Recap'}
           </button>
         </div>
       </div>

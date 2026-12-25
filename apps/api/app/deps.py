@@ -10,12 +10,12 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import User, Workspace, utcnow
 from app.services.sarvam import SarvamService
-from app.services.storage import LocalStorage, Storage
+from app.services.storage import Storage, make_storage
 
 
 def get_storage() -> Storage:
     settings = get_settings()
-    return LocalStorage(settings.upload_dir)
+    return make_storage(settings)
 
 
 def get_sarvam_service() -> SarvamService:

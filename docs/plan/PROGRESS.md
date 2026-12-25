@@ -2,9 +2,12 @@
 
 ## Current status
 
-- **Phase:** Phase 4 — Tutor Chat, Session Reset, and Voice (complete)
-- **Plan files written:** 2026-12-25
-- **Next step:** Start Phase 5 in a fresh session. Read `00-overview.md`, `PROGRESS.md`, and `06-phase-5-polish-deploy.md`.
+- **Phase:** Phase 5 — Polish, Recap, and Vercel Deployment (complete)
+- **Production URL:** https://anveshan-livid.vercel.app
+- **Vercel project:** `anveshan` (team `saurabh-20a5`, Hobby plan)
+- **Worker daemon:** `worker`, 1 instance in `sin1`, status `ready`
+- **Demo workspace:** https://anveshan-livid.vercel.app/workspaces/2a79ef7b-46b8-4679-b791-6bcff2ae4421 (12 nodes, 61 sources; cookie jar in gitignored `apps/api/scripts/.demo_session.json`)
+- **Next step:** MVP complete. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
 
 ## Completed
 
@@ -76,6 +79,22 @@
 - Live E2E (real Sarvam + Neon dev): document bootstrap 20.74s (5 nodes, 5 sources); general tutor chat 13.29s (1 citation, messages persisted); node-context chat 6.86s (`node_id` persisted on both messages); add second document to existing KB 7.55s (session unchanged, epoch unchanged, 2 documents ready) and follow-up about the new document 5.3s (correct answer, 1 citation); web-only → hybrid first document 10.79s (KB attached, mode hybrid, session restarted, epoch incremented, `session_restarted` notice, seed summary 1,354 chars) and first post-restart question 5.64s (correct answer); TTS English 3.45s / 162,332 bytes WAV, Hindi 2.2s / 197,612 bytes WAV; STT English 1.73s exact transcript; cleanup returned 204 for both workspaces.
 - Live findings: `knowledge_bases.files.markdown` still returns `404 CHAT_NOT_FOUND` (outline fetch logs a warning and continues); tutor streaming citations arrived in `data-citations` and were normalized to document sources; the first post-restart turn used seed context and answered from the newly added document; `[cite:<id>]` markers were stripped from streamed and persisted text.
 
+### Phase 5 — Polish, Recap, and Vercel Deployment
+
+- Recap feature: `POST /api/workspaces/{id}/recap` (202 `{job_id}`, 400 when not ready or no explored branches, 409 when a job is active, 404 for other users) enqueues a non-fatal `recap` job (`max_attempts=2`). `app/services/recap.py` gathers explored nodes (title, hook, key points, explanation), calls the tutor agent in a fresh session with a strict Markdown prompt (`## Summary` + 3 recall questions), strips `[cite:<id>]` markers, normalizes citations, stores an assistant message with `kind="recap"` (Alembic migration `9b2f4c7a1d10` adds `messages.kind`), and returns the recap in the workspace snapshot (`recap: {message_id, content, summary, recall_questions, created_at}`). Failed recaps leave the workspace `ready` and add a notice.
+- Frontend recap: enabled Recap button in `WorkspaceHeader` (disabled until a branch is explored or while a job runs), recap progress state, error/retry banner, `RecapCard` in `GuidePanel` with Markdown summary, speaker button, and collapsible recall questions.
+- Polish: mobile Map / Guide / Chat tabs below `lg` with an `OutlineList` fallback for React Flow; `useMediaQuery` hook; Noto Sans + script-specific Noto fonts (Bengali, Devanagari, Gujarati, Gurmukhi, Kannada, Malayalam, Oriya, Tamil, Telugu) loaded in `index.html`; node text wrapping; global `:focus-visible` styles and reduced-motion support; aria labels on nodes/buttons; `onlyRenderVisibleElements` on React Flow; connection-error banner with retry; client-side file validation in `NewWorkspaceModal`; loading/error/empty states retained and extended.
+- Vercel: `vercel.json` with `services.web` (Vite SPA fallback), `services.api` (FastAPI `app.main:app`), top-level `/api/*` → `api` and catch-all → `web` rewrites, and `daemons.worker` (`apps/api/Dockerfile`, `python -m app.worker`, 1 instance in `sin1`, 60s termination grace). API service region set to `sin1` via project `resourceConfig.functionDefaultRegions`.
+- Storage: `VercelBlobStorage` in `app/services/storage.py` using the synchronous `vercel-blob` Python SDK (`put_blob`/`get_blob`/`delete_blob`, private access, overwrite enabled); `make_storage()` selects Blob when `BLOB_READ_WRITE_TOKEN` is set, requires it in production, and uses `LocalStorage` in development. Added `vercel-blob>=0.6` to `pyproject.toml`. Production document uploads are capped at 4 MB (Vercel Function body limit 4.5 MB); development remains 20 MB; `validate_document_upload` now also runs on workspace creation.
+- Worker container fix: `config.py` no longer assumes `API_DIR.parents[1]` exists (the container app lives at `/app`); worker and API suppress `httpx2`/`httpcore2` request logs.
+- Neon production: migrated `main` branch to `9b2f4c7a1d10`; verified all 10 tables, partial unique indexes (`uq_jobs_active_per_workspace`, `uq_nodes_workspace_parent_title`, `uq_sarvam_sessions_active_tutor_per_workspace`), and `messages.kind`.
+- Vercel env vars set for Production: `SARVAM_API_KEY`, `DATABASE_URL` (pooled main), `DATABASE_URL_DIRECT` (direct main), `SESSION_SECRET`, `APP_ENV=production`, `BLOB_READ_WRITE_TOKEN` (private Blob store `anveshan-uploads` in `sin1`), `BLOB_ACCESS=private`, `SARVAM_BUILDER_MODEL`, `SARVAM_TUTOR_MODEL`.
+- Deployment: `vercel --prod --yes` succeeded (final deployment `dpl_4trBLdy96wPeE5qV2tzaLxxWqjbs`); production URL https://anveshan-livid.vercel.app; API function built in `sin1`; worker daemon `ready` with 1/1 instance alive in `sin1`. Vercel Services and Daemons worked on the Hobby plan; no fallback needed. Local `vercel build` failed on Windows with an EPERM symlink error in the Vercel CLI cache, so deployment used remote build via `vercel --prod`.
+- Production smoke test passed end-to-end: health 200; document workspace created with a PDF (initial map 6 nodes, max depth 1); branch expansion (3 children, explored); follow-up expansion (12 nodes); tutor SSE chat (247 chars, done event); recap (360-char summary, 3 recall questions); TTS 148,220-byte WAV; STT exact transcript; second document added to existing KB (`session_will_restart=false`, 2 ready documents); reload persisted 12 nodes, 7 messages, recap, 12 sources. Neon production rows verified (workspace, 2 documents, 12 nodes, 12 sources, 7 messages, 5 jobs, 1 active tutor session, 4 workspace events, 3 map events, 1 recap message). Vercel runtime errors: none.
+- Demo seed: `apps/api/scripts/seed_demo.py` creates/reuses a demo workspace through the public API, expands the first branch, and prints the URL + cookie instructions; idempotent via gitignored `apps/api/scripts/.demo_session.json` (`--force` recreates). Seeded production demo workspace `2a79ef7b-46b8-4679-b791-6bcff2ae4421` (12 nodes, 61 sources).
+- README updated with local setup, tests, production deployment steps, architecture summary, demo seed, and known limitations.
+- Tests: 100 backend tests pass (8 new recap tests + 4 new storage tests); 33 frontend tests pass (5 new recap/mobile tests); `npm run build` passes.
+
 ## Locked decisions
 
 | Decision | Value |
@@ -117,15 +136,23 @@
 | Voice limits | STT 10 MB server limit + 60s client auto-stop; TTS 1,500 chars after Markdown strip; optional `workspace_id` for workspace speaker |
 | Session reset banner | Client-side dismissal stored in `localStorage` keyed by workspace |
 | Tutor stream errors | SSE `error` event; user message kept, no partial assistant message saved |
+| Recap storage | Assistant message with `messages.kind="recap"` (migration `9b2f4c7a1d10`); snapshot includes latest `recap` with parsed summary + recall questions |
+| Recap execution | Fresh tutor session per recap job, deleted best-effort; failures are non-fatal and add a notice |
+| Production storage | Vercel Blob private store via `vercel-blob` sync SDK; `BLOB_READ_WRITE_TOKEN` required in production; local filesystem in development |
+| Production upload limit | 4 MB document limit in production (Vercel Function 4.5 MB body limit); 20 MB in development; client uploads not implemented |
+| Vercel deployment | Project `anveshan` (team `saurabh-20a5`), production URL https://anveshan-livid.vercel.app, API + daemon in `sin1`, Services + Daemons beta worked (no fallback) |
+| Mobile layout | Map / Guide / Chat tabs below `lg`; outline list fallback for React Flow |
+| Fonts | Noto Sans + script-specific Noto fonts via Google Fonts |
+| Demo seed | `apps/api/scripts/seed_demo.py`, idempotent via gitignored `.demo_session.json`, `--force` recreates |
 
 ## Open questions / risks
 
 - Tutor `sarvam-105b` sometimes appends an English meta sentence after Hindi/Tamil answers; prompt it to respond only in the target language.
 - Later tutor turns may reuse a `[cite:<id>]` marker without re-emitting a `data-citations` event; Phase 4 resolves these from prior assistant messages in the workspace by `cite_id` (KB citation endpoints not needed).
 - `turns.get().output_citations` is not populated for non-structured tutor/web/hybrid turns; collect citations from `data-citations` events and `data-output.data.citations`.
-- Are Vercel Daemons available on the account/plan? If not, use Vercel Queues push mode or synchronous generation.
-- Vercel Services and Daemons are beta; verify exact config in Phase 5.
-- Worker handles `bootstrap_workspace`, `expand_node`, and `add_document`; `recap` remains Phase 5.
+- Vercel Services and Daemons are beta; they worked on the Hobby plan for this deployment (daemon 1 instance in `sin1`). Local `vercel build` on Windows can fail with an EPERM symlink error in the Vercel CLI cache; use remote build (`vercel --prod`) or a non-Windows environment.
+- Production document uploads are limited to 4 MB because Vercel Functions cap request bodies at 4.5 MB. Client-side direct-to-Blob uploads were not implemented for the MVP.
+- Worker handles `bootstrap_workspace`, `expand_node`, `add_document`, and `recap`.
 - Workspace page polls while workspace status is `queued`/`provisioning`/`ingesting`/`building_map` or an `active_job` exists; `ready` is the terminal success state.
 - Builder tends to add children even for simple follow-up questions; the “0 children when no new sub-topic” instruction is not reliably followed (live follow-up added 4 children). Consider stronger prompt wording or a server-side heuristic in a later phase.
 - Document citation dedupe by `(kind, url/title, quote)` collapses multiple page citations with no quote into one source per node; revisit if per-page source granularity is needed.
@@ -144,7 +171,7 @@
 | 2 | `03-phase-2-ingestion-initial-map.md` | Complete |
 | 3 | `04-phase-3-expansion-followups.md` | Complete |
 | 4 | `05-phase-4-tutor-voice.md` | Complete |
-| 5 | `06-phase-5-polish-deploy.md` | Not started |
+| 5 | `06-phase-5-polish-deploy.md` | Complete |
 
 ## Session log
 
@@ -221,6 +248,19 @@
 - Known issues: `knowledge_bases.files.markdown` still 404 `CHAT_NOT_FOUND`; STT duration enforced by 10 MB size + 60s client auto-stop; TTS truncates to 1,500 chars.
 - Files changed: `apps/api/app/main.py`, `apps/api/app/routers/workspaces.py`, `apps/api/app/routers/voice.py` (new), `apps/api/app/schemas/workspace.py`, `apps/api/app/schemas/voice.py` (new), `apps/api/app/services/tutor.py` (new), `apps/api/app/services/documents.py` (new), `apps/api/app/services/voice.py` (new), `apps/api/app/services/provisioning.py`, `apps/api/app/services/jobs.py`, `apps/api/app/worker.py`, `apps/api/tests/fakes.py`, `apps/api/tests/test_tutor.py` (new), `apps/api/tests/test_add_document.py` (new), `apps/api/tests/test_voice.py` (new), `apps/api/tests/test_workspace_creation.py`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/ChatPanel.tsx` (new), `apps/web/src/components/SpeakerButton.tsx` (new), `apps/web/src/components/useVoiceRecorder.ts` (new), `apps/web/src/components/AddSourceModal.tsx` (new), `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/components/WorkspaceHeader.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `apps/web/src/test/setup.ts`, `apps/web/vite.config.ts`, `README.md`, `docs/plan/PROGRESS.md`.
 - Next: Phase 5 — recap, polish, Vercel deployment, demo seed.
+
+### 2026-12-26 — Phase 5 implementation
+
+- Implemented recap end-to-end (endpoint, non-fatal worker job, fresh tutor session, `messages.kind="recap"` migration `9b2f4c7a1d10`, snapshot `recap`, guide-panel card with speaker + collapsible recall questions, header button/progress/error/retry).
+- Implemented polish: mobile Map/Guide/Chat tabs + outline fallback, Noto fonts for the 11 languages, focus/accessibility improvements, reduced motion, `onlyRenderVisibleElements`, connection-error retry banner, client-side file validation.
+- Added Vercel Blob storage (`VercelBlobStorage` + `make_storage`), production 4 MB upload limit, `vercel.json` with Services + Daemon, `.vercelignore`, worker container config fix (`REPO_ROOT`), and `httpx2` log suppression.
+- Provisioned Vercel project `anveshan`, private Blob store `anveshan-uploads` (`sin1`), production env vars, Neon `main` migrations, and deployed to https://anveshan-livid.vercel.app. API function and worker daemon run in `sin1`; daemon `ready` (1/1). No Vercel fallback needed.
+- Production smoke test passed (document PDF bootstrap, expand, follow-up, tutor SSE, recap, TTS/STT, add document, reload persistence, Neon row checks, no runtime errors).
+- Seeded demo workspace `2a79ef7b-46b8-4679-b791-6bcff2ae4421` (12 nodes, 61 sources) via `apps/api/scripts/seed_demo.py`.
+- Tests: 100 backend passed; 33 frontend passed; `npm run build` passed.
+- Known issues: production upload limit 4 MB; `knowledge_bases.files.markdown` still 404 `CHAT_NOT_FOUND`; builder adds children on simple follow-ups; `sarvamai` 0.1.52 speaker type literals lag newer IDs.
+- Files changed: `vercel.json`, `.vercelignore`, `.gitignore`, `README.md`, `apps/api/pyproject.toml`, `apps/api/.env.example`, `apps/api/Dockerfile` (existing, used by daemon), `apps/api/app/config.py`, `apps/api/app/main.py`, `apps/api/app/deps.py`, `apps/api/app/worker.py`, `apps/api/app/models/message.py`, `apps/api/app/schemas/workspace.py`, `apps/api/app/routers/workspaces.py`, `apps/api/app/services/documents.py`, `apps/api/app/services/jobs.py`, `apps/api/app/services/storage.py`, `apps/api/app/services/recap.py` (new), `apps/api/alembic/versions/9b2f4c7a1d10_add_message_kind.py` (new), `apps/api/scripts/seed_demo.py` (new), `apps/api/tests/test_recap.py` (new), `apps/api/tests/test_storage.py`, `apps/web/index.html`, `apps/web/src/index.css`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/hooks/useMediaQuery.ts` (new), `apps/web/src/components/OutlineList.tsx` (new), `apps/web/src/components/WorkspaceHeader.tsx`, `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/components/MindMapCanvas.tsx`, `apps/web/src/components/MindMapNode.tsx`, `apps/web/src/components/NewWorkspaceModal.tsx`, `apps/web/src/components/AddSourceModal.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/plan/PROGRESS.md`.
+- Next: MVP complete. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
 
 ## How to update this file
 

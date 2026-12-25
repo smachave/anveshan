@@ -6,25 +6,36 @@ A step-by-step mind-map tutor that helps people read more and remember what they
 
 ## Current status
 
-Phase 4 (Tutor Chat, Session Reset, and Voice) is complete: users can chat with a streaming tutor (with optional selected-node context and citations), add documents to a workspace (with a session reset notice when a web-only workspace becomes hybrid), and use push-to-talk STT and speaker playback via Sarvam. Chat history and the map persist across tutor session restarts, and the tutor session is seeded with compact context on the first turn after a restart.
+Phase 5 (Polish, Recap, and Vercel Deployment) is complete. The app is deployed at **https://anveshan-livid.vercel.app** with the Vite frontend, FastAPI API, and worker daemon in one Vercel project, backed by Neon Postgres (`main` branch) and Vercel Blob.
 
-See `docs/plan/00-overview.md` for the full architecture and `docs/plan/PROGRESS.md` for the current state.
+See `docs/plan/00-overview.md` for the full architecture and `docs/plan/PROGRESS.md` for the current state, deployment notes, and known issues.
 
 ## Repo layout
 
 ```text
 apps/
-  api/          FastAPI app, SQLAlchemy models, Alembic migrations, worker, tests
+  api/          FastAPI app, SQLAlchemy models, Alembic migrations, worker, tests, seed script
   web/          React + Vite + TypeScript + Tailwind frontend
 docs/plan/      Implementation plan, Phase 0 findings, progress log
+vercel.json     Vercel Services (web + api) and Daemon (worker) configuration
 ```
+
+## Architecture summary
+
+- **Frontend:** React + Vite + TypeScript + Tailwind + `@xyflow/react`. The workspace page has a mind-map canvas, guide panel, streaming tutor chat, voice controls, recap card, and mobile Map / Guide / Chat tabs with an outline fallback.
+- **API:** FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2. Anonymous signed cookie auth (`anveshan_session`); every workspace query is scoped to the current user.
+- **Worker:** Postgres-backed `jobs` queue (`FOR UPDATE SKIP LOCKED`), handling `bootstrap_workspace`, `expand_node`, `add_document`, and `recap`. Runs locally as a process and in production as a Vercel Daemon in `sin1`.
+- **Sarvam:** Per-workspace builder (`deepseekv4.1-flash-1017`, structured `MapPatch`) and tutor (`sarvam-105b`, streaming) agents attached to the workspace knowledge base; `saaras:v4` STT and `bulbul:v4-flash` TTS.
+- **Storage:** Local filesystem in development; Vercel Blob (private store) in production.
+- **Database:** Neon Postgres. `dev` branch for local development, `main` branch for production.
 
 ## Prerequisites
 
 - Python 3.12+
 - Node.js 20+
-- Neon project `anveshan` with a `dev` branch
+- Neon project `anveshan` with `dev` and `main` branches
 - `SARVAM_API_KEY`
+- Vercel CLI (for deployment) and a linked Vercel project with a Blob store
 
 ## Local setup
 
@@ -43,7 +54,7 @@ SARVAM_BUILDER_MODEL=deepseekv4.1-flash-1017
 SARVAM_TUTOR_MODEL=sarvam-105b
 ```
 
-`apps/api/.env.example` lists the same keys. The API uses `DATABASE_URL`; Alembic and the worker use `DATABASE_URL_DIRECT`.
+`apps/api/.env.example` lists the same keys plus optional production keys (`BLOB_READ_WRITE_TOKEN`, `BLOB_ACCESS`, `MAX_UPLOAD_BYTES`). The API uses `DATABASE_URL`; Alembic and the worker use `DATABASE_URL_DIRECT`.
 
 ### 2. API dependencies and migrations
 
@@ -107,24 +118,96 @@ npm run build
 | `GET` | `/api/health` | Health check |
 | `POST` | `/api/workspaces` | Create workspace (multipart: `mode`, `language_code`, `title?`, `prompt?`, `file?`) |
 | `GET` | `/api/workspaces` | List current user's workspaces (includes `node_count`) |
-| `GET` | `/api/workspaces/{id}` | Snapshot: workspace, documents, nodes, sources, messages, active job, notices, session |
+| `GET` | `/api/workspaces/{id}` | Snapshot: workspace, documents, nodes, sources, messages, active/last job, notices, session, recap |
 | `PATCH` | `/api/workspaces/{id}` | Update title, language_code, tts_speaker |
 | `POST` | `/api/workspaces/{id}/retry` | Re-enqueue `bootstrap_workspace` for an `error` or legacy `provisioned` workspace |
 | `DELETE` | `/api/workspaces/{id}` | Delete Sarvam resources, stored files, and DB rows |
 | `POST` | `/api/workspaces/{id}/documents` | Add a document (multipart `file`); enqueue `add_document`; `202 {job_id, session_will_restart}` |
 | `POST` | `/api/workspaces/{id}/expand` | Enqueue `expand_node` (`{node_id, question?}`); `202 {job_id}`, `409` if a job is active |
+| `POST` | `/api/workspaces/{id}/recap` | Enqueue `recap` for explored branches; `202 {job_id}`, `400` if nothing explored, `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/ask` | Stream tutor SSE (`{message, node_id?}`); `409` if a job is active |
 | `POST` | `/api/voice/transcribe` | Multipart `audio` + optional `language_code`; returns `{transcript, language_code}` |
 | `POST` | `/api/voice/speak` | Body `{text, language_code, speaker?, workspace_id?}`; returns `audio/wav` |
 
-## Notes
+## Production deployment (Vercel)
 
-- Auth is an anonymous signed cookie (`anveshan_session`); every workspace query is scoped to the current user.
-- Supported content/voice languages: `en-IN`, `hi-IN`, `bn-IN`, `kn-IN`, `ml-IN`, `ta-IN`, `mr-IN`, `te-IN`, `pa-IN`, `gu-IN`, `od-IN`.
-- Uploaded files are stored locally under `UPLOAD_DIR` in development. Vercel Blob support is added in Phase 5.
+The project uses Vercel Services (beta) for the Vite frontend and FastAPI API, and a Vercel Daemon (public beta) for the worker. `vercel.json` at the repo root defines:
+
+- `services.web` → `apps/web` (Vite, SPA fallback to `/index.html`)
+- `services.api` → `apps/api` (`app.main:app`, FastAPI)
+- `daemons.worker` → `apps/api/Dockerfile`, command `python -m app.worker`, one instance in `sin1`
+- Top-level rewrites: `/api/*` → `api`, everything else → `web`
+
+### 1. Link and provision
+
+```bash
+vercel link --yes --scope <team> --project anveshan
+vercel blob create-store anveshan-uploads --access private --region sin1 --yes
+```
+
+The Blob store connection adds `BLOB_READ_WRITE_TOKEN` to the project.
+
+### 2. Environment variables (Production)
+
+Set these in Vercel (never commit or print secret values):
+
+- `SARVAM_API_KEY`
+- `DATABASE_URL` — Neon `main` pooled connection string
+- `DATABASE_URL_DIRECT` — Neon `main` direct connection string
+- `SESSION_SECRET` — random 32+ byte secret
+- `APP_ENV=production`
+- `BLOB_READ_WRITE_TOKEN` — from the connected Blob store
+- `BLOB_ACCESS=private`
+- `SARVAM_BUILDER_MODEL=deepseekv4.1-flash-1017`
+- `SARVAM_TUTOR_MODEL=sarvam-105b`
+
+Optional: `MAX_UPLOAD_BYTES` (defaults to 4 MB in production and 20 MB in development).
+
+### 3. Migrate the production database
+
+Run Alembic against the Neon `main` direct connection string before deploying:
+
+```bash
+cd apps/api
+DATABASE_URL_DIRECT="<neon-main-direct-url>" .venv/Scripts/alembic upgrade head
+```
+
+### 4. Deploy
+
+```bash
+vercel --prod --yes
+```
+
+Verify:
+
+```bash
+vercel daemons inspect worker
+vercel logs --deployment <production-url> --since 10m
+curl https://<production-url>/api/health
+```
+
+### 5. Seed the demo workspace
+
+The seed script creates a demo user/workspace through the public API, runs the full bootstrap flow, expands the first branch, and prints the workspace URL plus cookie instructions. It is idempotent via `apps/api/scripts/.demo_session.json`; pass `--force` to delete and recreate the demo workspace.
+
+```bash
+cd apps/api
+.venv/Scripts/python scripts/seed_demo.py --base-url https://<production-url>
+```
+
+## Notes and known limitations
+
+- Auth is an anonymous signed cookie (`anveshan_session`); every workspace query is scoped to the current user. There is no login UI.
+- Supported content/voice languages: `en-IN`, `hi-IN`, `bn-IN`, `kn-IN`, `ml-IN`, `ta-IN`, `mr-IN`, `te-IN`, `pa-IN`, `gu-IN`, `od-IN`. UI chrome is English.
+- Uploaded files are stored locally under `UPLOAD_DIR` in development and in a private Vercel Blob store in production.
+- **Production upload limit:** Vercel Functions cap request bodies at 4.5 MB, so production document uploads are limited to 4 MB (local development allows 20 MB). Client-side direct-to-Blob uploads were not implemented for the MVP.
 - Initial map generation uses the workspace builder agent with the `MapPatch` schema; invalid or failed patches never create partial nodes.
 - Branch expansion uses the same builder agent with `action="expand"`; patches are validated server-side (dedupe, depth 5, 80-node budget) and applied atomically. Failed expansions leave the map unchanged and the workspace `ready`, with error/retry shown in the guide panel.
 - Tutor chat streams SSE (`delta`, `done`, `error`), strips `[cite:<id>]` markers from displayed text, resolves reused citations from earlier messages, and persists user/assistant messages. The tutor session is seeded with compact context on the first turn after a restart.
-- Adding a document to an existing KB uploads to the same KB without restarting the tutor session (Phase 0 confirmed no agent version change). Adding the first document to a web-only workspace creates/attaches a KB, switches the workspace to `hybrid`, and restarts the tutor session with a `session_restarted` notice.
+- Adding a document to an existing KB uploads to the same KB without restarting the tutor session. Adding the first document to a web-only workspace creates/attaches a KB, switches the workspace to `hybrid`, and restarts the tutor session with a `session_restarted` notice.
+- Recap calls the tutor agent in a fresh session, stores a `kind="recap"` assistant message, and returns the latest recap in the workspace snapshot. Recap failures are non-fatal and add a workspace notice.
 - Voice uses Sarvam `saaras:v4` STT (browser WebM/Opus accepted directly) and `bulbul:v4-flash` TTS (Markdown stripped, 1,500-character limit, 10 MB audio limit).
-- The workspace page polls while a workspace is `queued`, `provisioning`, `ingesting`, or `building_map`, or while any job (expansion or add-document) is active; `ready` is the terminal success state.
+- Sarvam `knowledge_bases.files.markdown` still returns `404 CHAT_NOT_FOUND` live; outline fetch logs a warning and continues with the KB alone.
+- The builder tends to add children even for simple follow-up questions; the “0 children when no new sub-topic” instruction is not reliably followed.
+- Vercel Services and Daemons are beta features; the daemon runs in production only (not previews or `vercel dev`).
+- Follow-up work: UI localization, all 22 languages, quizzes/spaced repetition, sharing, real auth.

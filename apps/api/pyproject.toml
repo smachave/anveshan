@@ -19,6 +19,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "sarvam-managed-agents>=0.2.0",
     "sarvamai>=0.1.52",
+    "vercel-blob>=0.6",
 ]
 
 [project.optional-dependencies]
