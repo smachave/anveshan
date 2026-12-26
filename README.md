@@ -31,7 +31,7 @@ vercel.json     Vercel Services (web + api) and Daemon (worker) configuration
 
 ## Prerequisites
 
-- Python 3.12+
+- [uv](https://docs.astral.sh/uv/) (manages Python 3.12 via `apps/api/.python-version`)
 - Node.js 20+
 - Neon project `anveshan` with `dev` and `main` branches
 - `SARVAM_API_KEY`
@@ -60,25 +60,24 @@ SARVAM_TUTOR_MODEL=sarvam-105b
 
 ```bash
 cd apps/api
-python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"   # Windows
-# source .venv/bin/activate && pip install -e ".[dev]"  # macOS/Linux
-
-.venv/Scripts/alembic upgrade head
+uv sync
+uv run alembic upgrade head
 ```
+
+`uv sync` creates `.venv` from `uv.lock` and installs the `dev` dependency group. Use `uv add` / `uv add --dev` to change dependencies.
 
 ### 3. Run the API and worker
 
 From `apps/api`:
 
 ```bash
-.venv/Scripts/python -m uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
 In a second terminal, from `apps/api`:
 
 ```bash
-.venv/Scripts/python -m app.worker
+uv run python -m app.worker
 ```
 
 The worker polls the `jobs` table every second. Use `--once` to process at most one job and exit.
@@ -100,7 +99,7 @@ Backend (uses an isolated `anveshan_test` schema on the Neon dev branch and drop
 
 ```bash
 cd apps/api
-.venv/Scripts/python -m pytest
+uv run pytest
 ```
 
 Frontend:
@@ -169,7 +168,7 @@ Run Alembic against the Neon `main` direct connection string before deploying:
 
 ```bash
 cd apps/api
-DATABASE_URL_DIRECT="<neon-main-direct-url>" .venv/Scripts/alembic upgrade head
+DATABASE_URL_DIRECT="<neon-main-direct-url>" uv run alembic upgrade head
 ```
 
 ### 4. Deploy
@@ -192,7 +191,7 @@ The seed script creates a demo user/workspace through the public API, runs the f
 
 ```bash
 cd apps/api
-.venv/Scripts/python scripts/seed_demo.py --base-url https://<production-url>
+uv run python scripts/seed_demo.py --base-url https://<production-url>
 ```
 
 ## Notes and known limitations

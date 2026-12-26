@@ -144,6 +144,7 @@
 | Mobile layout | Map / Guide / Chat tabs below `lg`; outline list fallback for React Flow |
 | Fonts | Noto Sans + script-specific Noto fonts via Google Fonts |
 | Demo seed | `apps/api/scripts/seed_demo.py`, idempotent via gitignored `.demo_session.json`, `--force` recreates |
+| Python tooling | `uv` in `apps/api`: `uv.lock` + `.python-version` (3.12), dev deps in `[dependency-groups] dev`, `uv sync` / `uv run` everywhere |
 
 ## Open questions / risks
 
@@ -261,6 +262,17 @@
 - Known issues: production upload limit 4 MB; `knowledge_bases.files.markdown` still 404 `CHAT_NOT_FOUND`; builder adds children on simple follow-ups; `sarvamai` 0.1.52 speaker type literals lag newer IDs.
 - Files changed: `vercel.json`, `.vercelignore`, `.gitignore`, `README.md`, `apps/api/pyproject.toml`, `apps/api/.env.example`, `apps/api/Dockerfile` (existing, used by daemon), `apps/api/app/config.py`, `apps/api/app/main.py`, `apps/api/app/deps.py`, `apps/api/app/worker.py`, `apps/api/app/models/message.py`, `apps/api/app/schemas/workspace.py`, `apps/api/app/routers/workspaces.py`, `apps/api/app/services/documents.py`, `apps/api/app/services/jobs.py`, `apps/api/app/services/storage.py`, `apps/api/app/services/recap.py` (new), `apps/api/alembic/versions/9b2f4c7a1d10_add_message_kind.py` (new), `apps/api/scripts/seed_demo.py` (new), `apps/api/tests/test_recap.py` (new), `apps/api/tests/test_storage.py`, `apps/web/index.html`, `apps/web/src/index.css`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/hooks/useMediaQuery.ts` (new), `apps/web/src/components/OutlineList.tsx` (new), `apps/web/src/components/WorkspaceHeader.tsx`, `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/components/MindMapCanvas.tsx`, `apps/web/src/components/MindMapNode.tsx`, `apps/web/src/components/NewWorkspaceModal.tsx`, `apps/web/src/components/AddSourceModal.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/plan/PROGRESS.md`.
 - Next: MVP complete. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
+
+### 2026-12-26 — Migrate Python tooling to uv
+
+- Migrated `apps/api` to `uv`: moved `pytest`/`httpx` to `[dependency-groups] dev`, pinned Python 3.12 via `.python-version`, generated `uv.lock`, recreated `.venv` with `uv sync`.
+- Updated `apps/api/Dockerfile` to install uv (`ghcr.io/astral-sh/uv:0.12.13`), sync with `uv sync --frozen --no-dev` (deps layer then project), and put `/app/.venv/bin` on `PATH` so the existing `uvicorn` CMD and `vercel.json` daemon command (`python -m app.worker`) are unchanged.
+- Updated `README.md` setup/run/test/migrate/seed commands to `uv sync` and `uv run ...`.
+- Decisions: uv is the only Python toolchain for `apps/api`; `uv.lock` and `.python-version` are committed; dev deps live in the `dev` dependency group.
+- Tests: 100 backend tests pass under `uv run pytest` (verified in an isolated copy with a separate schema because another session was running pytest concurrently against the shared `anveshan_test` schema). Docker image build not run locally (Docker unavailable).
+- Known issues: none from the migration.
+- Files changed: `apps/api/pyproject.toml`, `apps/api/uv.lock` (new), `apps/api/.python-version` (new), `apps/api/Dockerfile`, `README.md`, `docs/plan/PROGRESS.md`.
+- Next: commit the uv migration.
 
 ## How to update this file
 
