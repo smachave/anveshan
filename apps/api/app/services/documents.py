@@ -78,6 +78,21 @@ def _add_event(
     db.add(WorkspaceEvent(workspace_id=workspace_id, type=event_type, message=message))
 
 
+def discard_staged_file(storage: Storage, document: Document) -> None:
+    """Delete the temporary staged upload once Sarvam has the document."""
+    if not document.storage_key:
+        return
+    try:
+        storage.delete(document.storage_key)
+    except Exception as exc:  # noqa: BLE001 - cleanup is best-effort
+        logger.warning(
+            "Failed to delete staged file %s for document %s: %s",
+            document.storage_key,
+            document.id,
+            exc,
+        )
+
+
 def maybe_fetch_outline(
     db: Session,
     workspace: Workspace,
@@ -119,6 +134,7 @@ def _upload_document_to_kb(
 ) -> None:
     if document.sarvam_file_id and document.status == "ready":
         maybe_fetch_outline(db, workspace, document, sarvam)
+        discard_staged_file(storage, document)
         return
     if not workspace.kb_id:
         raise UnrecoverableJobError("Workspace has no knowledge base")
@@ -168,6 +184,7 @@ def _upload_document_to_kb(
     document.updated_at = utcnow()
     db.commit()
     maybe_fetch_outline(db, workspace, document, sarvam)
+    discard_staged_file(storage, document)
 
 
 def _apply_agents_with_kb(

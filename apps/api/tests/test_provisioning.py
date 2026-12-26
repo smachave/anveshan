@@ -60,6 +60,7 @@ def test_document_workspace_provisioning(client, session_factory, storage, fake_
     assert snapshot["documents"][0]["status"] == "ready"
     assert snapshot["documents"][0]["sarvam_file_id"] == "file-1"
     assert snapshot["documents"][0]["parsed_outline"]["text"].startswith("# Notes")
+    assert not (storage.base_dir / snapshot["documents"][0]["storage_key"]).exists()
     assert {notice["type"] for notice in snapshot["notices"]} == {"source_added", "info"}
 
     nodes = snapshot["nodes"]
@@ -299,7 +300,22 @@ def test_provisioning_failure_marks_document_and_retries(
     assert workspace.kb_id == "kb-1"
     assert workspace.documents[0].status == "failed"
     assert "Sarvam upload failed" in workspace.documents[0].error_message
+    storage_key = workspace.documents[0].storage_key
+    assert (storage.base_dir / storage_key).exists()
     db.close()
+
+    fake_sarvam.fail_upload = None
+    db = session_factory()
+    job = db.get(Job, uuid.UUID(job_id))
+    job.run_after = utcnow() - timedelta(seconds=1)
+    db.commit()
+    db.close()
+    _run_job(job_id, session_factory, fake_sarvam, storage)
+
+    snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
+    assert snapshot["workspace"]["status"] == "ready"
+    assert snapshot["documents"][0]["status"] == "ready"
+    assert not (storage.base_dir / storage_key).exists()
 
 
 def test_missing_document_is_unrecoverable(client, session_factory, storage, fake_sarvam):

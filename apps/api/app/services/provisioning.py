@@ -16,7 +16,7 @@ from app.models import (
     WorkspaceEvent,
     utcnow,
 )
-from app.services.documents import maybe_fetch_outline
+from app.services.documents import discard_staged_file, maybe_fetch_outline
 from app.services.jobs import UnrecoverableJobError
 from app.services.map_builder import generate_initial_map
 from app.services.sarvam import (
@@ -121,6 +121,7 @@ def bootstrap_workspace(
         for document in documents:
             if document.sarvam_file_id and document.status == "ready":
                 maybe_fetch_outline(db, workspace, document, sarvam)
+                discard_staged_file(storage, document)
                 continue
             try:
                 data = storage.read(document.storage_key)
@@ -173,6 +174,7 @@ def bootstrap_workspace(
             )
             db.commit()
             maybe_fetch_outline(db, workspace, document, sarvam)
+            discard_staged_file(storage, document)
 
     web_search = workspace.mode in ("web", "hybrid")
     kb_id = workspace.kb_id

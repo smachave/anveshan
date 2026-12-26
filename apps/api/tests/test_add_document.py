@@ -162,6 +162,7 @@ def test_add_document_to_existing_kb_uploads_same_kb_without_restart(
     assert new_document["status"] == "ready"
     assert new_document["sarvam_file_id"] == "file-2"
     assert new_document["parsed_outline"]["text"].startswith("# Notes")
+    assert not (storage.base_dir / new_document["storage_key"]).exists()
 
     assert any(
         notice["type"] == "source_added" and "extra.txt" in notice["message"]
@@ -239,6 +240,7 @@ def test_add_first_document_to_web_workspace_attaches_kb_updates_mode_and_restar
     document = snapshot["documents"][0]
     assert document["status"] == "ready"
     assert document["sarvam_file_id"] == "file-1"
+    assert not (storage.base_dir / document["storage_key"]).exists()
 
     notice_types = [notice["type"] for notice in snapshot["notices"]]
     assert "session_restarted" in notice_types
@@ -341,6 +343,7 @@ def test_add_document_failure_keeps_workspace_ready_and_marks_document_failed(
     )
     assert new_document["status"] == "failed"
     assert "upload failed" in new_document["error_message"]
+    assert (storage.base_dir / new_document["storage_key"]).exists()
     assert any(
         "Could not add document" in notice["message"]
         for notice in snapshot["notices"]
@@ -364,6 +367,10 @@ def test_add_document_retry_reuses_kb_and_document(
     snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
     assert snapshot["active_job"]["status"] == "queued"
     assert snapshot["active_job"]["attempts"] == 1
+    failed_document = next(
+        document for document in snapshot["documents"] if document["filename"] == "extra.txt"
+    )
+    assert (storage.base_dir / failed_document["storage_key"]).exists()
 
     fake_sarvam.fail_upload = None
     db = session_factory()
@@ -381,6 +388,7 @@ def test_add_document_retry_reuses_kb_and_document(
     )
     assert new_document["status"] == "ready"
     assert new_document["sarvam_file_id"] == "file-2"
+    assert not (storage.base_dir / new_document["storage_key"]).exists()
     assert len(fake_sarvam.calls_of("create_knowledge_base")) == 1
     assert len(fake_sarvam.calls_of("upload_document")) == 3
     source_events = [
