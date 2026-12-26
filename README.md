@@ -26,7 +26,7 @@ vercel.json     Vercel Services (web + api) and Daemon (worker) configuration
 - **API:** FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2. Anonymous signed cookie auth (`anveshan_session`); every workspace query is scoped to the current user.
 - **Worker:** Postgres-backed `jobs` queue (`FOR UPDATE SKIP LOCKED`), handling `bootstrap_workspace`, `expand_node`, `add_document`, and `recap`. Runs locally as a process and in production as a Vercel Daemon in `sin1`.
 - **Sarvam:** Per-workspace builder (`deepseekv4.1-flash-1017`, structured `MapPatch`) and tutor (`sarvam-105b`, streaming) agents attached to the workspace knowledge base; `saaras:v4` STT and `bulbul:v4-flash` TTS.
-- **Storage:** Local filesystem in development; Vercel Blob (private store) in production.
+- **Storage:** Local filesystem in development; Vercel Blob (private store) in production. Uploads are staged there until the worker uploads them to the Sarvam knowledge base, then the staged file is deleted.
 - **Database:** Neon Postgres. `dev` branch for local development, `main` branch for production.
 
 ## Prerequisites
@@ -194,11 +194,39 @@ cd apps/api
 uv run python scripts/seed_demo.py --base-url https://<production-url>
 ```
 
+### 6. Wipe all data (reset)
+
+`apps/api/scripts/wipe_data.py` removes all Anveshan data:
+
+- **Sarvam:** sessions, agents, and knowledge bases. By default it is Anveshan-scoped: names starting with `anveshan-` plus IDs referenced by Postgres rows, and sessions belonging to those agents or carrying a workspace ID from Postgres. Pass `--all-sarvam` to delete every agent, knowledge base, and session in the Sarvam account.
+- **Storage:** Vercel Blob objects under `workspaces/` when `BLOB_READ_WRITE_TOKEN` is set, otherwise everything under `UPLOAD_DIR`.
+- **Postgres:** all tables in the current schema except `alembic_version` (`TRUNCATE ... RESTART IDENTITY CASCADE`). Schema and migrations are kept.
+- **Local script state:** `apps/api/scripts/.demo_session.json` and `.spike_state.json`.
+
+Stop the API and worker first. Preview with `--dry-run`, then run with `--yes` (or type `DELETE` at the prompt). If Sarvam or storage cleanup fails, Postgres is not truncated so the DB references remain for a retry.
+
+```bash
+cd apps/api
+uv run python scripts/wipe_data.py --dry-run
+uv run python scripts/wipe_data.py --yes
+```
+
+For production, pass the production env vars explicitly:
+
+```bash
+cd apps/api
+DATABASE_URL_DIRECT="<neon-main-direct-url>" \
+SARVAM_API_KEY="<key>" \
+BLOB_READ_WRITE_TOKEN="<token>" \
+APP_ENV=production \
+uv run python scripts/wipe_data.py --yes
+```
+
 ## Notes and known limitations
 
 - Auth is an anonymous signed cookie (`anveshan_session`); every workspace query is scoped to the current user. There is no login UI.
 - Supported content/voice languages: `en-IN`, `hi-IN`, `bn-IN`, `kn-IN`, `ml-IN`, `ta-IN`, `mr-IN`, `te-IN`, `pa-IN`, `gu-IN`, `od-IN`. UI chrome is English.
-- Uploaded files are stored locally under `UPLOAD_DIR` in development and in a private Vercel Blob store in production.
+- Uploaded files are staged locally under `UPLOAD_DIR` in development and in a private Vercel Blob store in production. Once the worker successfully uploads a document to Sarvam and marks it `ready`, the staged file is deleted; the original remains available from Sarvam's knowledge base (`knowledge_bases.files.download_url`).
 - **Production upload limit:** Vercel Functions cap request bodies at 4.5 MB, so production document uploads are limited to 4 MB (local development allows 20 MB). Client-side direct-to-Blob uploads were not implemented for the MVP.
 - Initial map generation uses the workspace builder agent with the `MapPatch` schema; invalid or failed patches never create partial nodes.
 - Branch expansion uses the same builder agent with `action="expand"`; patches are validated server-side (dedupe, depth 5, 80-node budget) and applied atomically. Failed expansions leave the map unchanged and the workspace `ready`, with error/retry shown in the guide panel.

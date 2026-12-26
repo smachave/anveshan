@@ -274,6 +274,17 @@
 - Files changed: `apps/api/pyproject.toml`, `apps/api/uv.lock` (new), `apps/api/.python-version` (new), `apps/api/Dockerfile`, `README.md`, `docs/plan/PROGRESS.md`.
 - Next: commit the uv migration.
 
+### 2026-12-26 — Temporary upload staging and full-data wipe script
+
+- Changed upload storage to temporary staging: after a document is uploaded to Sarvam and marked `ready`, `discard_staged_file` deletes the staged Blob/local file (best-effort; failures are logged). Already-ready documents also discard stale staged files on retry. Failed uploads keep the staged file for retry; workspace deletion still cleans up any leftovers.
+- Added `apps/api/scripts/wipe_data.py`: Anveshan-scoped Sarvam cleanup by default (`anveshan-*` names + DB-referenced IDs; sessions by agent/metadata/DB), `--all-sarvam` opt-in, Vercel Blob (`workspaces/` prefix) or local `UPLOAD_DIR` cleanup, Postgres `TRUNCATE ... RESTART IDENTITY CASCADE` excluding `alembic_version`, local state file cleanup, `--dry-run`, `DELETE` confirmation, `--yes`, and `--skip-*` flags. Sarvam/storage failures skip Postgres truncation so DB references remain for retry.
+- Added `apps/api/tests/test_wipe_data.py` (selection scope, delete order, credential-free DB label, URL normalization, local storage cleanup) and updated provisioning/add-document tests for staged-file deletion.
+- Updated `README.md` storage notes and added a wipe-data section.
+- Decisions: keep Blob/local storage only as temporary staging; original files are not retained after Sarvam accepts them. No download endpoint exists today; future downloads can use Sarvam `knowledge_bases.files.download_url`.
+- Tests: 106 backend tests pass under `uv run pytest` (including new wipe-script tests and staged-file deletion assertions); `wipe_data.py --dry-run` verified against the dev environment.
+- Files changed: `apps/api/app/services/documents.py`, `apps/api/app/services/provisioning.py`, `apps/api/scripts/wipe_data.py` (new), `apps/api/tests/test_add_document.py`, `apps/api/tests/test_provisioning.py`, `apps/api/tests/test_wipe_data.py` (new), `README.md`, `docs/plan/PROGRESS.md`.
+- Next: run the wipe script with `--dry-run` against the target environment, then `--yes` when ready.
+
 ## How to update this file
 
 At the end of each session, add:
