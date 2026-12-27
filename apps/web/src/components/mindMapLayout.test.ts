@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NodeRecord } from '../types'
 import {
-  FOCUS_CENTER_HEIGHT,
-  FOCUS_CENTER_WIDTH,
-  FOCUS_CHILD_HEIGHT,
-  FOCUS_CHILD_WIDTH,
   getBreadcrumb,
   getFocusFitKey,
   getFocusView,
@@ -12,6 +8,7 @@ import {
   getRadialPositions,
   type Point,
 } from './mindMapLayout'
+import { NODE_CARD_SIZES } from './NodeCard'
 
 function makeNode(
   id: string,
@@ -159,20 +156,24 @@ describe('mindMapLayout', () => {
   })
 
   it('places up to six children around the center without overlap', () => {
+    // Worst-case card heights with the 4-line title/hook clamps; positions are
+    // card centers because focus nodes use nodeOrigin [0.5, 0.5].
+    const centerHeight = 220
+    const childHeight = 210
     const center = {
-      x: 0,
-      y: 0,
-      width: FOCUS_CENTER_WIDTH,
-      height: FOCUS_CENTER_HEIGHT,
+      x: -NODE_CARD_SIZES.center.width / 2,
+      y: -centerHeight / 2,
+      width: NODE_CARD_SIZES.center.width,
+      height: centerHeight,
     }
 
     for (let count = 1; count <= 6; count += 1) {
       const positions = getRadialPositions(count)
       const boxes = positions.map((position: Point) => ({
-        x: position.x,
-        y: position.y,
-        width: FOCUS_CHILD_WIDTH,
-        height: FOCUS_CHILD_HEIGHT,
+        x: position.x - NODE_CARD_SIZES.child.width / 2,
+        y: position.y - childHeight / 2,
+        width: NODE_CARD_SIZES.child.width,
+        height: childHeight,
       }))
 
       expect(boxes).toHaveLength(count)

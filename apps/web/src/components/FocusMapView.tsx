@@ -12,16 +12,13 @@ import '@xyflow/react/dist/style.css'
 import type { SourceRecord } from '../types'
 import FitViewOnChange from './FitViewOnChange'
 import {
-  FOCUS_CENTER_HEIGHT,
-  FOCUS_CENTER_WIDTH,
-  FOCUS_CHILD_HEIGHT,
-  FOCUS_CHILD_WIDTH,
   getFocusFitKey,
   getLeafStatus,
   getRadialPositions,
   type FocusView,
 } from './mindMapLayout'
 import MindMapNode, { type MindMapFlowNode } from './MindMapNode'
+import { NODE_CARD_SIZES } from './NodeCard'
 
 const nodeTypes = { mindMapNode: MindMapNode } as NodeTypes
 
@@ -76,7 +73,7 @@ export default function FocusMapView({
         onSelect: onFocusNode,
         onExplore,
       },
-      style: { width: FOCUS_CENTER_WIDTH, height: FOCUS_CENTER_HEIGHT },
+      style: { width: NODE_CARD_SIZES.center.width },
       draggable: false,
       selectable: false,
       connectable: false,
@@ -96,7 +93,7 @@ export default function FocusMapView({
         onSelect: onFocusNode,
         onExplore,
       },
-      style: { width: FOCUS_CHILD_WIDTH, height: FOCUS_CHILD_HEIGHT },
+      style: { width: NODE_CARD_SIZES.child.width },
       draggable: false,
       selectable: false,
       connectable: false,
@@ -141,11 +138,12 @@ export default function FocusMapView({
 
   return (
     <ReactFlowProvider>
-      <div className="focus-map-view relative h-[420px] w-full sm:h-[560px]">
+      <div className="focus-map-view relative h-[420px] w-full sm:h-[620px]">
         <ReactFlow
           nodes={flowNodes}
           edges={flowEdges}
           nodeTypes={nodeTypes}
+          nodeOrigin={[0.5, 0.5]}
           fitView
           fitViewOptions={{ padding: 24, maxZoom: 1.05 }}
           minZoom={0.35}

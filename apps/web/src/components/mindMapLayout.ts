@@ -2,11 +2,7 @@ import type { NodeRecord } from '../types'
 
 export const MAX_DEPTH = 5
 
-export const FOCUS_CENTER_WIDTH = 260
-export const FOCUS_CENTER_HEIGHT = 152
-export const FOCUS_CHILD_WIDTH = 200
-export const FOCUS_CHILD_HEIGHT = 108
-export const FOCUS_RADIUS = 268
+export const FOCUS_RADIUS = 290
 
 export interface FocusView {
   focus: NodeRecord
@@ -105,13 +101,12 @@ export function getFocusView(
 }
 
 /**
- * Returns top-left positions for child cards around a center card placed at
+ * Returns center points for child cards around a center card placed at
  * (0, 0). One child sits to the right, two sit left/right, and three or more
- * are distributed clockwise from the top.
+ * are distributed clockwise from the top. Focus nodes use `nodeOrigin`
+ * [0.5, 0.5], so cards of any height stay centered on these points.
  */
 export function getRadialPositions(count: number): Point[] {
-  const centerX = FOCUS_CENTER_WIDTH / 2
-  const centerY = FOCUS_CENTER_HEIGHT / 2
   return Array.from({ length: count }, (_, index) => {
     let angleDegrees: number
     if (count === 1) {
@@ -123,14 +118,8 @@ export function getRadialPositions(count: number): Point[] {
     }
     const angle = (angleDegrees * Math.PI) / 180
     return {
-      x:
-        centerX +
-        Math.cos(angle) * FOCUS_RADIUS -
-        FOCUS_CHILD_WIDTH / 2,
-      y:
-        centerY +
-        Math.sin(angle) * FOCUS_RADIUS -
-        FOCUS_CHILD_HEIGHT / 2,
+      x: Math.cos(angle) * FOCUS_RADIUS,
+      y: Math.sin(angle) * FOCUS_RADIUS,
     }
   })
 }

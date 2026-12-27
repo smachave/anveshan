@@ -339,6 +339,17 @@
 - Files changed: `apps/web/src/components/NodeCard.tsx` (new), `apps/web/src/components/MindMapNode.tsx`, `apps/web/src/components/MindMapCanvas.tsx`, `apps/web/src/components/FocusMapView.tsx` (new), `apps/web/src/components/WholeMapView.tsx` (new), `apps/web/src/components/MobileFocusStack.tsx` (new), `apps/web/src/components/MapToolbar.tsx` (new), `apps/web/src/components/FitViewOnChange.tsx` (new), `apps/web/src/components/mindMapLayout.ts` (new), `apps/web/src/components/mindMapLayout.test.ts` (new), `apps/web/src/components/wholeMapLayout.ts` (new), `apps/web/src/components/wholeMapLayout.test.ts` (new), `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/plan/PROGRESS.md`.
 - Next: commit the map navigation change.
 
+### 2026-12-27 — Render focus-view cards at full height
+
+- Focus-view cards (`center`/`child`) now use `min-h-*` instead of fixed heights and clamp titles/hooks at 4 lines instead of 2/1, so long titles and hooks are no longer clipped on desktop or in the mobile stack. Overview cards stay fixed at 184×72 with 2-line clamps.
+- `getRadialPositions` now returns card center points and `FocusMapView` sets React Flow `nodeOrigin={[0.5, 0.5]}` with width-only node styles, so cards of any measured height stay centered on the ring; `FOCUS_RADIUS` raised 268 → 290 and the desktop canvas `sm:h-[560px]` → `sm:h-[620px]` to keep six tall children from overlapping and reduce fit zoom-out.
+- Card sizes moved to `NODE_CARD_SIZES` in `NodeCard.tsx` (widths/min-heights) and the unused `FOCUS_*_WIDTH/HEIGHT` layout constants were removed; Tailwind classes remain literal strings.
+- Decisions: keep a 4-line cap on focus titles/hooks because the root `hook` is seeded from the up-to-4,000-char root overview; hooks also get a `title` tooltip for the full text.
+- Tests: frontend 59 tests pass (`npm test`), including updated radial geometry tests (worst-case 220/210 px card heights) and new `NodeCard.test.tsx`; `npm run build` passes.
+- Known issues: none from this change. With six tall children the focus view fits at roughly 0.8 zoom.
+- Files changed: `apps/web/src/components/NodeCard.tsx`, `apps/web/src/components/NodeCard.test.tsx` (new), `apps/web/src/components/FocusMapView.tsx`, `apps/web/src/components/mindMapLayout.ts`, `apps/web/src/components/mindMapLayout.test.ts`, `docs/plan/PROGRESS.md`.
+- Next: commit the focus-view card fix.
+
 ## How to update this file
 
 At the end of each session, add:

@@ -15,9 +15,17 @@ interface NodeCardProps {
   onExplore?: (nodeId: string) => void
 }
 
+// Keep these numbers in sync with SIZE_CLASSES below (Tailwind needs literal
+// class names, so the classes cannot be built from the numbers).
+export const NODE_CARD_SIZES = {
+  center: { width: 260, minHeight: 152 },
+  child: { width: 200, minHeight: 108 },
+  overview: { width: 184, height: 72 },
+} as const
+
 const SIZE_CLASSES: Record<NodeCardVariant, string> = {
-  center: 'h-[152px] w-[260px]',
-  child: 'h-[108px] w-[200px]',
+  center: 'min-h-[152px] w-[260px]',
+  child: 'min-h-[108px] w-[200px]',
   overview: 'h-[72px] w-[184px]',
 }
 
@@ -112,8 +120,8 @@ export default function NodeCard({
           isOverview
             ? 'line-clamp-2 text-xs'
             : variant === 'center'
-              ? 'line-clamp-2 text-sm'
-              : 'line-clamp-2 text-[13px]'
+              ? 'line-clamp-4 text-sm'
+              : 'line-clamp-4 text-[13px]'
         }`}
       >
         {node.title}
@@ -121,10 +129,11 @@ export default function NodeCard({
 
       {!isOverview && node.hook && (
         <p
+          title={node.hook}
           className={`mt-1 break-words leading-snug text-stone-600 [overflow-wrap:anywhere] ${
             variant === 'center'
-              ? 'line-clamp-2 text-xs'
-              : 'line-clamp-1 text-[11px]'
+              ? 'line-clamp-4 text-xs'
+              : 'line-clamp-4 text-[11px]'
           }`}
         >
           {node.hook}
