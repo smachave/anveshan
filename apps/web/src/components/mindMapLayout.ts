@@ -13,6 +13,7 @@ export interface FocusView {
   parent: NodeRecord | null
   children: NodeRecord[]
   breadcrumb: NodeRecord[]
+  selectedId: string
 }
 
 export interface Point {
@@ -59,21 +60,41 @@ export function getFocusView(
   if (!root) {
     return null
   }
-  const focus =
+  const requested =
     (focusedNodeId
       ? nodes.find((node) => node.id === focusedNodeId)
       : undefined) ?? root
+  const requestedParent = requested.parent_id
+    ? nodes.find((node) => node.id === requested.parent_id) ?? null
+    : null
+  const requestedChildren = sortNodes(
+    nodes.filter((node) => node.parent_id === requested.id),
+  )
+  // A leaf is shown inside its parent's focus view rather than isolated in the
+  // center. Root-only and orphan leaves have no parent view to fall back to.
+  const focus =
+    requestedChildren.length === 0 &&
+    requestedParent &&
+    requestedParent.id !== requested.id
+      ? requestedParent
+      : requested
   const parent = focus.parent_id
     ? nodes.find((node) => node.id === focus.parent_id) ?? null
     : null
   const children = sortNodes(
     nodes.filter((node) => node.parent_id === focus.id),
   )
+  const selectedId =
+    requested.id === focus.id ||
+    children.some((child) => child.id === requested.id)
+      ? requested.id
+      : focus.id
   return {
     focus,
     parent,
     children,
     breadcrumb: getBreadcrumb(nodes, focus.id),
+    selectedId,
   }
 }
 

@@ -300,12 +300,7 @@ describe('WorkspacePage', () => {
     expect(screen.getByTestId('mindmap-parent-button')).toHaveTextContent(
       'Parent: Photosynthesis',
     )
-    expect(screen.getByTestId('mindmap-breadcrumb')).toHaveTextContent(
-      'Photosynthesis',
-    )
-    expect(screen.getByTestId('mindmap-breadcrumb')).toHaveTextContent(
-      'Light Reactions',
-    )
+    expect(screen.queryByTestId('mindmap-breadcrumb')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('mindmap-parent-button'))
 
@@ -319,7 +314,7 @@ describe('WorkspacePage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shows the whole map and focuses a node selected from it', async () => {
+  it('shows the whole map and focuses a non-leaf node selected from it', async () => {
     const root = makeNode('node-root', 'Photosynthesis', 0, null)
     const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root')
     const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root')
@@ -339,40 +334,118 @@ describe('WorkspacePage', () => {
     expect(screen.getByTestId('mindmap-node-node-child')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-2')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByTestId('mindmap-node-node-child'))
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
 
     expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
-    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
       'data-variant',
       'center',
     )
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'data-variant',
+      'child',
+    )
     expect(screen.getByTestId('mindmap-parent-button')).toHaveTextContent(
-      'Parent: Light Reactions',
+      'Parent: Photosynthesis',
     )
     expect(screen.queryByTestId('mindmap-node-node-root')).not.toBeInTheDocument()
   })
 
-  it('shows a leaf state when a branch has no children', async () => {
+  it('keeps a leaf selected inside its parent focus view from the whole map', async () => {
     const root = makeNode('node-root', 'Photosynthesis', 0, null)
     const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root')
+    const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root')
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1')
     vi.mocked(getWorkspace).mockResolvedValue(
-      makeSnapshot('ready', { nodes: [root, branch] }),
+      makeSnapshot('ready', { nodes: [root, branch, sibling, child] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Whole map' }))
+    fireEvent.click(screen.getByTestId('mindmap-node-node-child'))
+
+    expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'data-variant',
+      'child',
+    )
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByTestId('mindmap-parent-button')).toHaveTextContent(
+      'Parent: Photosynthesis',
+    )
+    expect(screen.queryByTestId('mindmap-leaf-status')).not.toBeInTheDocument()
+  })
+
+  it('keeps a leaf inside its parent focus view instead of isolating it', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root')
+    const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root')
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, sibling] }),
     )
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
 
-    expect(screen.getByTestId('mindmap-leaf-status')).toHaveTextContent(
+    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'child',
+    )
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.queryByTestId('mindmap-leaf-status')).not.toBeInTheDocument()
+    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+  })
+
+  it('shows a leaf state only when the root has no children', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root] }),
+    )
+    renderPage()
+
+    expect(await screen.findByTestId('mindmap-leaf-status')).toHaveTextContent(
       'No branches yet',
+    )
+    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
+      'data-variant',
+      'center',
     )
   })
 
   it('updates the guide panel when a node is selected', async () => {
-    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+      suggested_questions: ['Why is photosynthesis important?'],
+    })
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      hook: 'Capturing sunlight in the thylakoid.',
+      suggested_questions: ['What happens in photosystem II?'],
+    })
+    const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root', {
+      hook: 'Turning carbon dioxide into sugar.',
+    })
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1')
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, sibling, child] }),
+    )
     renderPage()
 
-    const branch = await screen.findByTestId('mindmap-node-node-1')
-    fireEvent.click(branch)
+    const branchNode = await screen.findByTestId('mindmap-node-node-1')
+    fireEvent.click(branchNode)
 
     const panel = screen.getByTestId('guide-panel')
     expect(panel).toHaveTextContent('Light Reactions')
@@ -507,6 +580,10 @@ describe('WorkspacePage', () => {
     )
     await waitFor(() =>
       expect(newChildNode).toHaveClass('new-node-highlight'),
+    )
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'center',
     )
     const panel = screen.getByTestId('guide-panel')
     await waitFor(() =>
@@ -758,9 +835,13 @@ describe('WorkspacePage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear node context' }))
     expect(screen.queryByTestId('chat-context-chip')).not.toBeInTheDocument()
-    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
       'data-variant',
       'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'child',
     )
   })
 

@@ -58,7 +58,7 @@ export default function FocusMapView({
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
 
   const flowNodes = useMemo<MindMapFlowNode[]>(() => {
-    const { focus, children } = focusView
+    const { focus, children, selectedId } = focusView
     const positions = getRadialPositions(children.length)
     const centerNode: MindMapFlowNode = {
       id: focus.id,
@@ -68,7 +68,7 @@ export default function FocusMapView({
         node: focus,
         sourceCount: sourceCounts.get(focus.id) ?? 0,
         variant: 'center',
-        selected: true,
+        selected: focus.id === selectedId,
         expanding: focus.id === expandingNodeId,
         isNew: newNodeSet.has(focus.id),
         actionsDisabled,
@@ -88,7 +88,7 @@ export default function FocusMapView({
         node: child,
         sourceCount: sourceCounts.get(child.id) ?? 0,
         variant: 'child',
-        selected: false,
+        selected: child.id === selectedId,
         expanding: child.id === expandingNodeId,
         isNew: newNodeSet.has(child.id),
         actionsDisabled,

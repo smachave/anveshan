@@ -68,6 +68,7 @@ describe('mindMapLayout', () => {
       'branch-b',
     ])
     expect(view?.breadcrumb.map((node) => node.id)).toEqual(['root'])
+    expect(view?.selectedId).toBe('root')
   })
 
   it('returns only the focused node, its parent, and its direct children', () => {
@@ -80,12 +81,45 @@ describe('mindMapLayout', () => {
       'root',
       'branch-a',
     ])
+    expect(view?.selectedId).toBe('branch-a')
+  })
+
+  it('shows a leaf inside its parent view instead of isolating it', () => {
+    const view = getFocusView(nodes, 'child')
+
+    expect(view?.focus.id).toBe('branch-a')
+    expect(view?.parent?.id).toBe('root')
+    expect(view?.children.map((node) => node.id)).toEqual(['child'])
+    expect(view?.breadcrumb.map((node) => node.id)).toEqual([
+      'root',
+      'branch-a',
+    ])
+    expect(view?.selectedId).toBe('child')
+  })
+
+  it('keeps a root-only leaf focused because it has no parent view', () => {
+    const view = getFocusView([root], 'root')
+
+    expect(view?.focus.id).toBe('root')
+    expect(view?.parent).toBeNull()
+    expect(view?.children).toEqual([])
+    expect(view?.selectedId).toBe('root')
+  })
+
+  it('keeps an orphan leaf focused when its parent is missing', () => {
+    const orphan = makeNode('orphan', 'Orphan', 2, 'missing-parent')
+    const view = getFocusView([root, orphan], 'orphan')
+
+    expect(view?.focus.id).toBe('orphan')
+    expect(view?.parent).toBeNull()
+    expect(view?.selectedId).toBe('orphan')
   })
 
   it('falls back to the root when the focused node is missing', () => {
     const view = getFocusView(nodes, 'missing')
 
     expect(view?.focus.id).toBe('root')
+    expect(view?.selectedId).toBe('root')
   })
 
   it('builds a breadcrumb and stops on a parent cycle', () => {

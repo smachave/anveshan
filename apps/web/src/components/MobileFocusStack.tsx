@@ -33,7 +33,7 @@ export default function MobileFocusStack({
   }, [sources])
 
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
-  const { focus, children } = focusView
+  const { focus, children, selectedId } = focusView
   const leafStatus = getLeafStatus(
     focus,
     children,
@@ -51,7 +51,7 @@ export default function MobileFocusStack({
             node={focus}
             sourceCount={sourceCounts.get(focus.id) ?? 0}
             variant="center"
-            selected
+            selected={focus.id === selectedId}
             fluid
             expanding={focus.id === expandingNodeId}
             isNew={newNodeSet.has(focus.id)}
@@ -74,6 +74,7 @@ export default function MobileFocusStack({
                 node={child}
                 sourceCount={sourceCounts.get(child.id) ?? 0}
                 variant="child"
+                selected={child.id === selectedId}
                 fluid
                 expanding={child.id === expandingNodeId}
                 isNew={newNodeSet.has(child.id)}

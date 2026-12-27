@@ -55,10 +55,13 @@ export default function WholeMapView({
   }, [sources])
 
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
-  const pathIds = useMemo(
-    () => new Set(focusView?.breadcrumb.map((node) => node.id) ?? []),
-    [focusView],
-  )
+  const pathIds = useMemo(() => {
+    const ids = new Set(focusView?.breadcrumb.map((node) => node.id) ?? [])
+    if (focusView) {
+      ids.add(focusView.selectedId)
+    }
+    return ids
+  }, [focusView])
 
   const flowNodes = useMemo<MindMapFlowNode[]>(() => {
     const positions = layoutWholeMap(nodes)
