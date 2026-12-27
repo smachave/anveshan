@@ -61,6 +61,11 @@ class MapPatch(BaseModel):
         max_length=8000,
         description="Explanation for expand, null for initial",
     )
+    target_summary: Optional[str] = Field(
+        default=None,
+        max_length=1200,
+        description="Short plain-text summary for expand, null for initial",
+    )
     key_points: list[KeyPointText] = Field(
         max_length=5, description="Key points"
     )

@@ -71,6 +71,7 @@ def _patch_dict(*, children: list[dict] | None = None, **overrides) -> dict:
         "target_node_id": None,
         "root": {"title": "Root", "overview": "Root overview."},
         "target_explanation": None,
+        "target_summary": None,
         "key_points": [],
         "children": children,
         "suggested_questions": ["What first?"],
@@ -135,6 +136,14 @@ def test_validate_initial_patch_rejects_target_explanation():
         _patch_dict(target_explanation="Should not be here")
     )
     with pytest.raises(MapValidationError, match="target_explanation"):
+        validate_initial_patch(patch, _workspace())
+
+
+def test_validate_initial_patch_rejects_target_summary():
+    patch = MapPatch.model_validate(
+        _patch_dict(target_summary="Should not be here")
+    )
+    with pytest.raises(MapValidationError, match="target_summary"):
         validate_initial_patch(patch, _workspace())
 
 

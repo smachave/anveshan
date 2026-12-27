@@ -17,6 +17,7 @@ interface ChatPanelProps {
   onClearNodeContext: () => void
   disabled?: boolean
   onRefresh?: () => void
+  embedded?: boolean
 }
 
 function formatElapsed(seconds: number): string {
@@ -65,6 +66,7 @@ export default function ChatPanel({
   onClearNodeContext,
   disabled = false,
   onRefresh,
+  embedded = false,
 }: ChatPanelProps) {
   const [localMessages, setLocalMessages] = useState<MessageRecord[]>(messages)
   const [input, setInput] = useState('')
@@ -179,19 +181,25 @@ export default function ChatPanel({
 
   return (
     <section
-      className="mt-5 border-t border-stone-200 pt-4"
+      className={
+        embedded
+          ? 'flex h-full min-h-0 flex-col'
+          : 'mt-5 border-t border-stone-200 pt-4'
+      }
       data-testid="chat-panel"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-          Ask the guide
-        </h3>
-        {streaming && (
-          <span className="text-xs text-stone-500" role="status">
-            Thinking…
-          </span>
-        )}
-      </div>
+      {!embedded && (
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+            Ask the guide
+          </h3>
+          {streaming && (
+            <span className="text-xs text-stone-500" role="status">
+              Thinking…
+            </span>
+          )}
+        </div>
+      )}
 
       {selectedNode && (
         <div
@@ -213,7 +221,11 @@ export default function ChatPanel({
       )}
 
       <div
-        className="mt-3 max-h-80 space-y-3 overflow-y-auto pr-1"
+        className={
+          embedded
+            ? 'mt-3 flex-1 min-h-0 space-y-3 overflow-y-auto pr-1'
+            : 'mt-3 max-h-80 space-y-3 overflow-y-auto pr-1'
+        }
         data-testid="chat-messages"
       >
         {localMessages.length === 0 && !streaming && (

@@ -115,6 +115,8 @@ def validate_initial_patch(patch: MapPatch, workspace: Workspace) -> MapPatch:
         raise MapValidationError(
             "Initial map patch must have target_explanation=null"
         )
+    if patch.target_summary:
+        raise MapValidationError("Initial map patch must have target_summary=null")
     if patch.key_points:
         raise MapValidationError("Initial map patch must have key_points=[]")
 
@@ -170,6 +172,7 @@ def validate_initial_patch(patch: MapPatch, workspace: Workspace) -> MapPatch:
             overview=root_overview[:4000],
         ),
         target_explanation=None,
+        target_summary=None,
         key_points=[],
         children=children,
         suggested_questions=_normalize_questions(patch.suggested_questions),
@@ -242,7 +245,8 @@ def build_initial_prompt(workspace: Workspace, documents: list[Document]) -> str
             "- suggested_questions: 0 to 4 questions for the whole map.",
             "",
             "Do NOT include explanations, key_points, or grandchildren. key_points must be [], "
-            "target_node_id must be null, and target_explanation must be null.",
+            "target_node_id must be null, target_explanation must be null, and "
+            "target_summary must be null.",
             f"Write all titles, overview, hooks, and suggested questions in {language_label}.",
             "Ground the map in the provided sources. For document sources, put the document "
             "filename in source_refs.ref; for web sources, put the exact URL you used. Never "
@@ -449,6 +453,7 @@ def apply_initial_map(
             title=patch.root.title,
             title_normalized=title_key(patch.root.title),
             hook=patch.root.overview,
+            summary=None,
             explanation=None,
             key_points=[],
             suggested_questions=list(patch.suggested_questions),
@@ -468,6 +473,7 @@ def apply_initial_map(
                 title=child.title,
                 title_normalized=title_key(child.title),
                 hook=child.hook,
+                summary=None,
                 explanation=None,
                 key_points=[],
                 suggested_questions=list(child.suggested_questions),

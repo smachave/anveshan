@@ -65,6 +65,72 @@ describe('LibraryPage', () => {
     expect(screen.getByText(/Updated/)).toBeInTheDocument()
   })
 
+  it('filters workspaces by title and description', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listWorkspaces).mockResolvedValue([
+      {
+        id: 'ws-1',
+        user_id: 'user-1',
+        title: 'Photosynthesis',
+        description: 'How plants make food',
+        mode: 'web',
+        status: 'ready',
+        language_code: 'en-IN',
+        tts_speaker: 'aparna_en_edtech',
+        kb_id: null,
+        builder_agent_id: 'agent-1',
+        tutor_agent_id: 'agent-2',
+        builder_version: 1,
+        tutor_version: 1,
+        session_epoch: 1,
+        graph_version: 1,
+        error_message: null,
+        created_at: '2026-12-25T00:00:00Z',
+        updated_at: '2026-12-25T00:00:00Z',
+        node_count: 5,
+      },
+      {
+        id: 'ws-2',
+        user_id: 'user-1',
+        title: 'Cell Biology',
+        description: 'Organelles and membranes',
+        mode: 'document',
+        status: 'ready',
+        language_code: 'en-IN',
+        tts_speaker: 'aparna_en_edtech',
+        kb_id: null,
+        builder_agent_id: 'agent-1',
+        tutor_agent_id: 'agent-2',
+        builder_version: 1,
+        tutor_version: 1,
+        session_epoch: 1,
+        graph_version: 1,
+        error_message: null,
+        created_at: '2026-12-25T00:00:00Z',
+        updated_at: '2026-12-25T00:00:00Z',
+        node_count: 3,
+      },
+    ])
+    render(
+      <MemoryRouter>
+        <LibraryPage />
+      </MemoryRouter>,
+    )
+
+    const search = await screen.findByTestId('workspace-search')
+    expect(screen.getByText('Photosynthesis')).toBeInTheDocument()
+    expect(screen.getByText('Cell Biology')).toBeInTheDocument()
+
+    await user.type(search, 'organelles')
+    expect(screen.queryByText('Photosynthesis')).not.toBeInTheDocument()
+    expect(screen.getByText('Cell Biology')).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'photosynthesis')
+    expect(screen.getByText('Photosynthesis')).toBeInTheDocument()
+    expect(screen.queryByText('Cell Biology')).not.toBeInTheDocument()
+  })
+
   it('deletes a workspace after confirmation and shows the empty state', async () => {
     const user = userEvent.setup()
     vi.mocked(listWorkspaces).mockResolvedValue([

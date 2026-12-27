@@ -15,6 +15,7 @@ DEFAULT_INITIAL_PATCH: dict[str, Any] = {
         "overview": "An overview of the test workspace.",
     },
     "target_explanation": None,
+    "target_summary": None,
     "key_points": [],
     "children": [
         {

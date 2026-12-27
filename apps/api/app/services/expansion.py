@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from typing import Any
@@ -44,6 +45,54 @@ MAX_DEPTH = 5
 MAX_NODES = 80
 MAX_EXPAND_CHILDREN = 5
 MAX_KEY_POINTS = 5
+MAX_SUMMARY_CHARS = 400
+
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_EMPHASIS_RE = re.compile(r"(?<!\w)(\*\*|__|\*|_)(.+?)\1(?!\w)")
+_SENTENCE_BOUNDARY_RE = re.compile(r"[.!?।]")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।])\s+")
+
+
+def _strip_inline_markdown(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = _MD_LINK_RE.sub(r"\1", str(text))
+    cleaned = cleaned.replace("`", "")
+    cleaned = _EMPHASIS_RE.sub(r"\2", cleaned)
+    lines: list[str] = []
+    for line in cleaned.splitlines():
+        stripped = line.lstrip()
+        while stripped and stripped[0] in "#>*_":
+            stripped = stripped[1:].lstrip()
+        lines.append(stripped)
+    return " ".join(" ".join(lines).split())
+
+
+def _normalize_summary(text: str | None) -> str:
+    cleaned = _strip_inline_markdown(text or "")
+    if not cleaned:
+        return ""
+    if len(cleaned) <= MAX_SUMMARY_CHARS:
+        return cleaned
+    window = cleaned[:MAX_SUMMARY_CHARS]
+    last_boundary = -1
+    for match in _SENTENCE_BOUNDARY_RE.finditer(window):
+        last_boundary = match.end()
+    if last_boundary > 0:
+        return window[:last_boundary].strip()
+    return window.rstrip()
+
+
+def _derive_summary(explanation: str) -> str:
+    cleaned = _strip_inline_markdown(explanation or "")
+    if not cleaned:
+        return ""
+    sentences = [
+        sentence.strip()
+        for sentence in _SENTENCE_SPLIT_RE.split(cleaned)
+        if sentence.strip()
+    ]
+    return _normalize_summary(" ".join(sentences[:2]))
 
 
 def _normalize_explanation(text: str | None) -> str:
@@ -106,6 +155,7 @@ def validate_expand_patch(
     if not explanation:
         raise MapValidationError("Expand patch must include target_explanation")
 
+    summary = _normalize_summary(patch.target_summary) or _derive_summary(explanation)
     key_points = _normalize_key_points(patch.key_points)
 
     budget = MAX_NODES if remaining_budget is None else max(0, remaining_budget)
@@ -144,6 +194,7 @@ def validate_expand_patch(
         target_node_id=str(target_node.id),
         root=None,
         target_explanation=explanation,
+        target_summary=summary,
         key_points=key_points,
         children=children,
         suggested_questions=_normalize_questions(patch.suggested_questions),
@@ -210,6 +261,7 @@ def build_expand_prompt(
             f"- target_node_id: \"{target_node.id}\" (must match exactly).",
             "- root: null.",
             "- target_explanation: a concise explanation of the target node (Markdown allowed).",
+            "- target_summary: a 1-2 sentence plain-text summary of the explanation (no Markdown, under 400 characters).",
             "- key_points: 0 to 5 short key points.",
             "- children: 0 to 5 direct children only. Each child has title, hook (a one-line "
             "teaser), 0 to 4 suggested_questions, and source_refs.",
@@ -217,6 +269,7 @@ def build_expand_prompt(
             "",
             "Rules:",
             "- Explain the target node concisely.",
+            "- target_summary must be plain text, not Markdown, and must summarise the explanation, not the children.",
             "- If a user follow-up question is present, answer it in target_explanation.",
             "- Return only direct children; never grandchildren.",
             "- Do not repeat the parent title or any existing child title.",
@@ -331,6 +384,7 @@ def apply_expand_patch(
 
     try:
         target_node.explanation = patch.target_explanation
+        target_node.summary = patch.target_summary
         target_node.key_points = list(patch.key_points)
         target_node.suggested_questions = list(patch.suggested_questions)
         target_node.explored_at = now
@@ -347,6 +401,7 @@ def apply_expand_patch(
                 title=child.title,
                 title_normalized=title_key(child.title),
                 hook=child.hook,
+                summary=None,
                 explanation=None,
                 key_points=[],
                 suggested_questions=list(child.suggested_questions),

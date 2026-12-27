@@ -18,6 +18,8 @@ from app.models import (
 from app.schemas.map import MapPatch
 from app.services.expansion import (
     MAX_NODES,
+    _derive_summary,
+    _normalize_summary,
     expand_node,
     validate_expand_patch,
 )
@@ -76,6 +78,7 @@ def _expand_patch(
     node_id,
     *,
     explanation: str | None = "A clear explanation of the branch.",
+    summary: str | None = None,
     key_points: list[str] | None = None,
     children: list[dict] | None = None,
     suggested_questions: list[str] | None = None,
@@ -88,6 +91,7 @@ def _expand_patch(
         "target_node_id": str(node_id) if target_node_id is None else target_node_id,
         "root": root,
         "target_explanation": explanation,
+        "target_summary": summary,
         "key_points": key_points or [],
         "children": children or [],
         "suggested_questions": suggested_questions or [],
@@ -139,6 +143,56 @@ def test_validate_expand_patch_accepts_valid_patch():
     assert normalized.key_points == ["Point one", "Point two"]
     assert [child.title for child in normalized.children] == ["Child A", "Child B"]
     assert normalized.suggested_questions == ["What next?"]
+
+
+def test_normalize_summary_strips_markdown_and_collapses_whitespace():
+    assert _normalize_summary("  ## **Light**   reactions\n\nSee [notes](https://x.test) `now`.  ") == (
+        "Light reactions See notes now."
+    )
+    assert _normalize_summary("   ") == ""
+    assert _normalize_summary(None) == ""
+
+
+def test_normalize_summary_cuts_at_last_sentence_boundary_under_limit():
+    text = "First sentence. " + ("word " * 100) + "Final sentence."
+    normalized = _normalize_summary(text)
+    assert len(normalized) <= 400
+    assert normalized == "First sentence."
+
+    long_single = "a" * 500
+    assert len(_normalize_summary(long_single)) == 400
+
+
+def test_derive_summary_takes_first_two_sentences():
+    explanation = (
+        "## Heading\n\nFirst sentence here. Second sentence here. "
+        "Third sentence should not appear."
+    )
+    assert _derive_summary(explanation) == (
+        "Heading First sentence here. Second sentence here."
+    )
+
+
+def test_validate_expand_patch_uses_summary_and_derives_fallback():
+    target = _node("Branch One")
+    patch = MapPatch.model_validate(
+        _expand_patch(
+            target.id,
+            explanation="First sentence. Second sentence. Third sentence.",
+            summary="**Short** summary.",
+        )
+    )
+    normalized = validate_expand_patch(patch, _workspace(), target, [])
+    assert normalized.target_summary == "Short summary."
+
+    patch = MapPatch.model_validate(
+        _expand_patch(
+            target.id,
+            explanation="First sentence. Second sentence. Third sentence.",
+        )
+    )
+    normalized = validate_expand_patch(patch, _workspace(), target, [])
+    assert normalized.target_summary == "First sentence. Second sentence."
 
 
 def test_validate_expand_patch_rejects_target_mismatch():
@@ -344,6 +398,7 @@ def test_expand_job_updates_target_and_inserts_children(
     fake_sarvam.builder_output = _expand_patch(
         target["id"],
         explanation="## Light reactions\n\nThey happen in the **thylakoid**.",
+        summary="Light reactions happen in the thylakoid.",
         key_points=["Captures sunlight", "Produces ATP"],
         children=[_child("Photosystem II"), _child("Photosystem I")],
         suggested_questions=["What is the electron transport chain?"],
@@ -370,6 +425,7 @@ def test_expand_job_updates_target_and_inserts_children(
     assert updated["explanation"] == (
         "## Light reactions\n\nThey happen in the **thylakoid**."
     )
+    assert updated["summary"] == "Light reactions happen in the thylakoid."
     assert updated["key_points"] == ["Captures sunlight", "Produces ATP"]
     assert updated["suggested_questions"] == [
         "What is the electron transport chain?"
@@ -387,6 +443,7 @@ def test_expand_job_updates_target_and_inserts_children(
     assert all(child["created_by_job_id"] == job_id for child in new_children)
     assert all(child["origin"] == "document" for child in new_children)
     assert all(child["explored_at"] is None for child in new_children)
+    assert all(child["summary"] is None for child in new_children)
 
     # Target keeps its original source (deduped) and new children get sources.
     target_sources = [

@@ -44,6 +44,7 @@ class Node(Base):
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     title_normalized: Mapped[str] = mapped_column(String(500), nullable=False)
     hook: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     key_points: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")

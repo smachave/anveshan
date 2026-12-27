@@ -6,13 +6,14 @@ interface MapToolbarProps {
   focusView: FocusView | null
   viewMode: MapViewMode
   onViewModeChange?: (mode: MapViewMode) => void
-  onFocusNode: (nodeId: string) => void
+  onDrillDown: (nodeId: string) => void
   nodeCount: number
   showViewToggle?: boolean
+  panelInset?: number
 }
 
 const toggleButtonClass = (active: boolean) =>
-  `rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+  `rounded-full px-2.5 py-1 text-xs font-semibold transition ${
     active
       ? 'bg-white text-moss shadow-sm'
       : 'text-stone-600 hover:text-ink'
@@ -22,35 +23,31 @@ export default function MapToolbar({
   focusView,
   viewMode,
   onViewModeChange,
-  onFocusNode,
+  onDrillDown,
   nodeCount,
   showViewToggle = true,
+  panelInset = 0,
 }: MapToolbarProps) {
   const parent = focusView?.parent ?? null
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-white px-3 py-2">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="pointer-events-none absolute inset-0 z-10">
+      <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
         {viewMode === 'whole' && showViewToggle ? (
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-ink">
-              Whole map · {nodeCount} {nodeCount === 1 ? 'node' : 'nodes'}
-            </p>
-            <p className="text-xs text-stone-500">
-              Click a node to focus on its branches.
-            </p>
+          <div className="pointer-events-auto rounded-full border border-stone-200 bg-white/90 px-3 py-1.5 text-xs font-semibold text-ink shadow-sm backdrop-blur">
+            Whole map · {nodeCount} {nodeCount === 1 ? 'node' : 'nodes'}
           </div>
         ) : focusView && parent ? (
           <button
             type="button"
             data-testid="mindmap-parent-button"
-            onClick={() => onFocusNode(parent.id)}
+            onClick={() => onDrillDown(parent.id)}
             aria-label={`Go to parent: ${parent.title}`}
             title={`Parent: ${parent.title}`}
-            className="flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-xs font-semibold text-stone-700 transition hover:border-moss/40 hover:bg-leaf/40 hover:text-moss focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-moss"
+            className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-white/90 px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-sm backdrop-blur transition hover:border-moss/40 hover:bg-leaf/40 hover:text-moss focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-moss"
           >
             <span aria-hidden="true">←</span>
-            <span className="max-w-[130px] truncate">
+            <span className="max-w-[160px] truncate">
               Parent: {parent.title}
             </span>
           </button>
@@ -62,7 +59,8 @@ export default function MapToolbar({
           role="group"
           aria-label="Map view"
           data-testid="map-view-toggle"
-          className="flex shrink-0 rounded-lg border border-stone-200 bg-stone-100 p-0.5"
+          style={{ right: panelInset + 12, bottom: 12 }}
+          className="pointer-events-auto absolute flex shrink-0 rounded-full border border-stone-200 bg-white/90 p-0.5 shadow-sm backdrop-blur"
         >
           <button
             type="button"

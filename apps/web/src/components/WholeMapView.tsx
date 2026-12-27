@@ -12,8 +12,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import type { NodeRecord, SourceRecord } from '../types'
-import FitViewOnChange from './FitViewOnChange'
-import type { FocusView } from './mindMapLayout'
+import FitViewOnChange, { type FitPadding } from './FitViewOnChange'
 import MindMapNode, { type MindMapFlowNode } from './MindMapNode'
 import {
   layoutWholeMap,
@@ -26,23 +25,27 @@ const nodeTypes = { mindMapNode: MindMapNode } as NodeTypes
 interface WholeMapViewProps {
   nodes: NodeRecord[]
   sources: SourceRecord[]
-  focusView: FocusView | null
+  selectedNodeId: string | null
   expandingNodeId: string | null
   newNodeIds: string[]
   actionsDisabled: boolean
-  onFocusNode: (nodeId: string) => void
-  onOverview: () => void
+  onSelectNode: (nodeId: string) => void
+  onPaneClick: () => void
+  fitKey: string
+  fitPadding: FitPadding
 }
 
 export default function WholeMapView({
   nodes,
   sources,
-  focusView,
+  selectedNodeId,
   expandingNodeId,
   newNodeIds,
   actionsDisabled,
-  onFocusNode,
-  onOverview,
+  onSelectNode,
+  onPaneClick,
+  fitKey,
+  fitPadding,
 }: WholeMapViewProps) {
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -55,13 +58,6 @@ export default function WholeMapView({
   }, [sources])
 
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
-  const pathIds = useMemo(() => {
-    const ids = new Set(focusView?.breadcrumb.map((node) => node.id) ?? [])
-    if (focusView) {
-      ids.add(focusView.selectedId)
-    }
-    return ids
-  }, [focusView])
 
   const flowNodes = useMemo<MindMapFlowNode[]>(() => {
     const positions = layoutWholeMap(nodes)
@@ -75,11 +71,11 @@ export default function WholeMapView({
           node,
           sourceCount: sourceCounts.get(node.id) ?? 0,
           variant: 'overview',
-          selected: pathIds.has(node.id),
+          selected: node.id === selectedNodeId,
           expanding: node.id === expandingNodeId,
           isNew: newNodeSet.has(node.id),
           actionsDisabled,
-          onSelect: onFocusNode,
+          onSelect: onSelectNode,
           onExplore: () => {},
         },
         style: { width: WHOLE_NODE_WIDTH, height: WHOLE_NODE_HEIGHT },
@@ -90,12 +86,12 @@ export default function WholeMapView({
     })
   }, [
     nodes,
+    selectedNodeId,
     sourceCounts,
-    pathIds,
     expandingNodeId,
     newNodeSet,
     actionsDisabled,
-    onFocusNode,
+    onSelectNode,
   ])
 
   const flowEdges = useMemo<Edge[]>(() => {
@@ -104,7 +100,7 @@ export default function WholeMapView({
       .filter((node) => node.parent_id && nodeIds.has(node.parent_id))
       .map((node) => {
         const highlighted =
-          pathIds.has(node.id) && pathIds.has(node.parent_id as string)
+          node.id === selectedNodeId || node.parent_id === selectedNodeId
         return {
           id: `${node.parent_id}-${node.id}`,
           source: node.parent_id as string,
@@ -123,14 +119,12 @@ export default function WholeMapView({
           },
         }
       })
-  }, [nodes, pathIds, expandingNodeId])
-
-  const fitKey = nodes.map((node) => node.id).join(',')
+  }, [nodes, selectedNodeId, expandingNodeId])
 
   return (
     <ReactFlowProvider>
       <div
-        className="relative h-[420px] w-full sm:h-[560px]"
+        className="relative h-full w-full"
         data-testid="whole-map-view"
       >
         <ReactFlow
@@ -138,7 +132,7 @@ export default function WholeMapView({
           edges={flowEdges}
           nodeTypes={nodeTypes}
           fitView
-          fitViewOptions={{ padding: 16, maxZoom: 1 }}
+          fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}
           minZoom={0.05}
           maxZoom={1.5}
           nodesDraggable={false}
@@ -151,7 +145,7 @@ export default function WholeMapView({
           // React Flow v13 disables node pointer events unless a node handler
           // is present; NodeCard handles the actual click and stops propagation.
           onNodeClick={() => {}}
-          onPaneClick={onOverview}
+          onPaneClick={onPaneClick}
           proOptions={{ hideAttribution: true }}
         >
           <Background
@@ -160,8 +154,10 @@ export default function WholeMapView({
             size={1}
             color="#d6d3d1"
           />
-          <Controls showInteractive={false} />
+          <Controls position="bottom-left" showInteractive={false} />
           <MiniMap
+            position="bottom-left"
+            style={{ left: 56, bottom: 16, width: 140, height: 90 }}
             pannable
             zoomable
             nodeColor={(node) => {
@@ -174,7 +170,7 @@ export default function WholeMapView({
               return data?.node?.depth === 0 ? '#2f5d3a' : '#a8a29e'
             }}
           />
-          <FitViewOnChange fitKey={fitKey} padding={16} maxZoom={1} />
+          <FitViewOnChange fitKey={fitKey} padding={fitPadding} maxZoom={1} />
         </ReactFlow>
       </div>
     </ReactFlowProvider>

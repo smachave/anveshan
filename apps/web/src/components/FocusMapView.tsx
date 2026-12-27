@@ -10,9 +10,8 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import type { SourceRecord } from '../types'
-import FitViewOnChange from './FitViewOnChange'
+import FitViewOnChange, { type FitPadding } from './FitViewOnChange'
 import {
-  getFocusFitKey,
   getLeafStatus,
   getRadialPositions,
   type FocusView,
@@ -24,24 +23,32 @@ const nodeTypes = { mindMapNode: MindMapNode } as NodeTypes
 
 interface FocusMapViewProps {
   focusView: FocusView
+  selectedNodeId: string | null
   sources: SourceRecord[]
   expandingNodeId: string | null
   newNodeIds: string[]
   actionsDisabled: boolean
-  onFocusNode: (nodeId: string) => void
-  onOverview: () => void
+  onSelectNode: (nodeId: string) => void
+  onPaneClick: () => void
   onExplore: (nodeId: string) => void
+  fitKey: string
+  fitPadding: FitPadding
+  panelInset: number
 }
 
 export default function FocusMapView({
   focusView,
+  selectedNodeId,
   sources,
   expandingNodeId,
   newNodeIds,
   actionsDisabled,
-  onFocusNode,
-  onOverview,
+  onSelectNode,
+  onPaneClick,
   onExplore,
+  fitKey,
+  fitPadding,
+  panelInset,
 }: FocusMapViewProps) {
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -56,7 +63,7 @@ export default function FocusMapView({
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
 
   const flowNodes = useMemo<MindMapFlowNode[]>(() => {
-    const { focus, children, selectedId } = focusView
+    const { focus, children } = focusView
     const positions = getRadialPositions(children.length)
     const centerNode: MindMapFlowNode = {
       id: focus.id,
@@ -66,11 +73,11 @@ export default function FocusMapView({
         node: focus,
         sourceCount: sourceCounts.get(focus.id) ?? 0,
         variant: 'center',
-        selected: focus.id === selectedId,
+        selected: focus.id === selectedNodeId,
         expanding: focus.id === expandingNodeId,
         isNew: newNodeSet.has(focus.id),
         actionsDisabled,
-        onSelect: onFocusNode,
+        onSelect: onSelectNode,
         onExplore,
       },
       style: { width: NODE_CARD_SIZES.center.width },
@@ -86,11 +93,11 @@ export default function FocusMapView({
         node: child,
         sourceCount: sourceCounts.get(child.id) ?? 0,
         variant: 'child',
-        selected: child.id === selectedId,
+        selected: child.id === selectedNodeId,
         expanding: child.id === expandingNodeId,
         isNew: newNodeSet.has(child.id),
         actionsDisabled,
-        onSelect: onFocusNode,
+        onSelect: onSelectNode,
         onExplore,
       },
       style: { width: NODE_CARD_SIZES.child.width },
@@ -101,11 +108,12 @@ export default function FocusMapView({
     return [centerNode, ...childNodes]
   }, [
     focusView,
+    selectedNodeId,
     sourceCounts,
     expandingNodeId,
     newNodeSet,
     actionsDisabled,
-    onFocusNode,
+    onSelectNode,
     onExplore,
   ])
 
@@ -128,8 +136,6 @@ export default function FocusMapView({
     })
   }, [focusView, expandingNodeId, newNodeSet])
 
-  const fitKey = getFocusFitKey(focusView)
-
   const leafStatus = getLeafStatus(
     focusView.focus,
     focusView.children,
@@ -138,14 +144,14 @@ export default function FocusMapView({
 
   return (
     <ReactFlowProvider>
-      <div className="focus-map-view relative h-[420px] w-full sm:h-[620px]">
+      <div className="focus-map-view relative h-full w-full">
         <ReactFlow
           nodes={flowNodes}
           edges={flowEdges}
           nodeTypes={nodeTypes}
           nodeOrigin={[0.5, 0.5]}
           fitView
-          fitViewOptions={{ padding: 24, maxZoom: 1.05 }}
+          fitViewOptions={{ padding: fitPadding, maxZoom: 1.05 }}
           minZoom={0.35}
           maxZoom={1.5}
           nodesDraggable={false}
@@ -157,7 +163,7 @@ export default function FocusMapView({
           // React Flow v13 disables node pointer events unless a node handler
           // is present; NodeCard handles the actual click and stops propagation.
           onNodeClick={() => {}}
-          onPaneClick={onOverview}
+          onPaneClick={onPaneClick}
           proOptions={{ hideAttribution: true }}
         >
           <Background
@@ -166,11 +172,14 @@ export default function FocusMapView({
             size={1}
             color="#d6d3d1"
           />
-          <Controls showInteractive={false} />
-          <FitViewOnChange fitKey={fitKey} padding={24} maxZoom={1.05} />
+          <Controls position="bottom-left" showInteractive={false} />
+          <FitViewOnChange fitKey={fitKey} padding={fitPadding} maxZoom={1.05} />
         </ReactFlow>
         {leafStatus && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4"
+            style={{ right: panelInset }}
+          >
             <p
               data-testid="mindmap-leaf-status"
               className="rounded-full border border-stone-200 bg-white/95 px-3 py-1.5 text-center text-xs font-medium text-stone-600 shadow-sm"

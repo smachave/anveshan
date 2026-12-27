@@ -7,6 +7,7 @@ import {
   deleteWorkspace,
   expandNode,
   getWorkspace,
+  listWorkspaces,
   requestRecap,
   retryWorkspace,
   speakText,
@@ -37,6 +38,8 @@ vi.mock('../api/client', () => ({
   streamAsk: vi.fn(),
   transcribeAudio: vi.fn(),
   speakText: vi.fn(),
+  listWorkspaces: vi.fn(),
+  createWorkspace: vi.fn(),
 }))
 
 function makeNode(
@@ -53,6 +56,7 @@ function makeNode(
     title,
     title_normalized: title.toLowerCase(),
     hook: `${title} hook`,
+    summary: null,
     explanation: null,
     key_points: [],
     suggested_questions: [],
@@ -228,6 +232,8 @@ describe('WorkspacePage', () => {
     vi.mocked(streamAsk).mockReset()
     vi.mocked(transcribeAudio).mockReset()
     vi.mocked(speakText).mockReset()
+    vi.mocked(listWorkspaces).mockReset()
+    vi.mocked(listWorkspaces).mockResolvedValue([])
     window.localStorage.clear()
   })
 
@@ -263,7 +269,7 @@ describe('WorkspacePage', () => {
     expect(screen.getByText('0 / 3 explored')).toBeInTheDocument()
   })
 
-  it('focuses a branch and shows only its direct children', async () => {
+  it('selects a branch without moving the camera and drills down from Focus', async () => {
     const root = makeNode('node-root', 'Photosynthesis', 0, null)
     const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
       sort_order: 0,
@@ -277,19 +283,33 @@ describe('WorkspacePage', () => {
     )
     renderPage()
 
-    expect(await screen.findByTestId('mindmap-node-node-root')).toHaveAttribute(
+    expect(await screen.findByTestId('whole-map-view')).toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
       'data-variant',
-      'center',
+      'overview',
     )
     expect(screen.getByTestId('mindmap-node-node-1')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-2')).toBeInTheDocument()
-    expect(
-      screen.queryByTestId('mindmap-node-node-child'),
-    ).not.toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-child')).toBeInTheDocument()
     expect(screen.queryByTestId('mindmap-parent-button')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
 
+    // Selection only: the whole map stays in place.
+    expect(screen.getByTestId('whole-map-view')).toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+
+    fireEvent.click(
+      within(screen.getByTestId('guide-panel')).getByTestId(
+        'branch-focus-button',
+      ),
+    )
+
+    expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
       'data-variant',
       'center',
@@ -314,7 +334,7 @@ describe('WorkspacePage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shows the whole map and focuses a non-leaf node selected from it', async () => {
+  it('opens on the whole map and drills into a non-leaf node from Focus', async () => {
     const root = makeNode('node-root', 'Photosynthesis', 0, null)
     const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root')
     const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root')
@@ -324,9 +344,7 @@ describe('WorkspacePage', () => {
     )
     renderPage()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Whole map' }))
-
-    expect(screen.getByTestId('whole-map-view')).toBeInTheDocument()
+    expect(await screen.findByTestId('whole-map-view')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
       'data-variant',
       'overview',
@@ -335,6 +353,18 @@ describe('WorkspacePage', () => {
     expect(screen.getByTestId('mindmap-node-node-2')).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+
+    expect(screen.getByTestId('whole-map-view')).toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'overview',
+    )
+
+    fireEvent.click(
+      within(screen.getByTestId('guide-panel')).getByTestId(
+        'branch-focus-button',
+      ),
+    )
 
     expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
@@ -361,8 +391,18 @@ describe('WorkspacePage', () => {
     )
     renderPage()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Whole map' }))
-    fireEvent.click(screen.getByTestId('mindmap-node-node-child'))
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-child'))
+    expect(screen.getByTestId('whole-map-view')).toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    fireEvent.click(
+      within(screen.getByTestId('guide-panel')).getByTestId(
+        'branch-focus-button',
+      ),
+    )
 
     expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
@@ -393,6 +433,11 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    fireEvent.click(
+      within(screen.getByTestId('guide-panel')).getByTestId(
+        'branch-focus-button',
+      ),
+    )
 
     expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
       'data-variant',
@@ -416,6 +461,8 @@ describe('WorkspacePage', () => {
       makeSnapshot('ready', { nodes: [root] }),
     )
     renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Focus' }))
 
     expect(await screen.findByTestId('mindmap-leaf-status')).toHaveTextContent(
       'No branches yet',
@@ -460,6 +507,7 @@ describe('WorkspacePage', () => {
       'Light reactions occur in the thylakoid membrane.',
     )
 
+    fireEvent.click(within(panel).getByTestId('branch-focus-button'))
     fireEvent.click(screen.getByTestId('mindmap-parent-button'))
     expect(panel).toHaveTextContent('How plants turn sunlight into food.')
     expect(panel).toHaveTextContent('Why is photosynthesis important?')
@@ -501,6 +549,112 @@ describe('WorkspacePage', () => {
         name: 'What is the electron transport chain?',
       }),
     ).toBeInTheDocument()
+  })
+
+  it('shows the digest summary and key points without expanding, with collapsed disclosures', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+    })
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      hook: 'Capturing sunlight in the thylakoid.',
+      summary: 'Light reactions capture sunlight in the thylakoid.',
+      explanation: 'They happen in the **thylakoid** membrane.',
+      key_points: ['Captures sunlight', 'Produces ATP'],
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const panel = screen.getByTestId('guide-panel')
+    const summary = within(panel).getByText(
+      'Light reactions capture sunlight in the thylakoid.',
+    )
+    expect(summary.closest('details')).toBeNull()
+    const keyPoint = within(panel).getByText('Captures sunlight')
+    expect(keyPoint.closest('details')).toBeNull()
+
+    const explanation = within(panel).getByTestId('branch-explanation')
+    expect(explanation).not.toHaveAttribute('open')
+    expect(explanation).toHaveTextContent('thylakoid')
+    fireEvent.click(within(explanation).getByText('Read full explanation'))
+    expect(explanation).toHaveAttribute('open')
+
+    const sources = within(panel).getByTestId('branch-sources')
+    expect(sources).not.toHaveAttribute('open')
+    expect(sources).toHaveTextContent('biology-notes.pdf')
+    expect(sources).toHaveTextContent('Page 4')
+    fireEvent.click(within(sources).getByText('Sources · 1'))
+    expect(sources).toHaveAttribute('open')
+  })
+
+  it('keeps the current view mode when clicking a node in focus mode', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root')
+    const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root')
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, sibling] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Focus' }))
+    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+
+    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+    expect(
+      within(screen.getByTestId('guide-panel')).getByTestId(
+        'branch-focus-button',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('opens the searchable workspaces sidebar from the top bar', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    vi.mocked(listWorkspaces).mockResolvedValue([
+      {
+        id: 'ws-2',
+        user_id: 'user-1',
+        title: 'Cell Biology',
+        description: 'Teach me cells',
+        mode: 'web',
+        status: 'ready',
+        language_code: 'en-IN',
+        tts_speaker: 'aparna_en_edtech',
+        kb_id: null,
+        builder_agent_id: 'agent-1',
+        tutor_agent_id: 'agent-2',
+        builder_version: 1,
+        tutor_version: 1,
+        session_epoch: 1,
+        graph_version: 1,
+        error_message: null,
+        created_at: '2026-12-25T00:00:00Z',
+        updated_at: '2026-12-25T00:00:00Z',
+        node_count: 4,
+      },
+    ])
+    renderPage()
+
+    await user.click(await screen.findByTestId('sidebar-toggle'))
+    expect(await screen.findByTestId('workspace-search')).toBeInTheDocument()
+    expect(await screen.findByText('Cell Biology')).toBeInTheDocument()
+    expect(listWorkspaces).toHaveBeenCalled()
   })
 
   it('submits a follow-up, shows progress, and updates the map with new nodes', async () => {
@@ -674,6 +828,7 @@ describe('WorkspacePage', () => {
     vi.mocked(expandNode).mockResolvedValue({ job_id: 'job-expand' })
     renderPage()
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Focus' }))
     const branch = await screen.findByTestId('mindmap-node-node-1')
     fireEvent.click(within(branch).getByText('Explore'))
     await waitFor(() =>
@@ -770,6 +925,7 @@ describe('WorkspacePage', () => {
     })
     renderPage()
 
+    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
     const input = await screen.findByPlaceholderText('Ask a question…')
     await user.type(input, 'Explain the main argument')
     await user.click(screen.getByRole('button', { name: 'Send' }))
@@ -817,6 +973,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    await user.click(screen.getByRole('tab', { name: 'Guide' }))
     const panel = screen.getByTestId('guide-panel')
     expect(within(panel).getByTestId('chat-context-chip')).toHaveTextContent(
       'Asking about: Light Reactions',
@@ -835,13 +992,10 @@ describe('WorkspacePage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear node context' }))
     expect(screen.queryByTestId('chat-context-chip')).not.toBeInTheDocument()
-    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
-      'data-variant',
-      'center',
-    )
+    expect(screen.getByTestId('whole-map-view')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
-      'data-variant',
-      'child',
+      'aria-pressed',
+      'false',
     )
   })
 
@@ -869,6 +1023,7 @@ describe('WorkspacePage', () => {
     expect(banner).toHaveTextContent(
       'New source added. The guide has been restarted to use it.',
     )
+    await user.click(screen.getByRole('tab', { name: 'Guide' }))
     expect(screen.getByText('Earlier answer')).toBeInTheDocument()
 
     await user.click(within(banner).getByRole('button', { name: 'Dismiss' }))
@@ -913,6 +1068,7 @@ describe('WorkspacePage', () => {
     vi.stubGlobal('MediaRecorder', FakeMediaRecorder)
     renderPage()
 
+    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
     await user.click(await screen.findByRole('button', { name: 'Record voice' }))
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledWith({ audio: true }))
     await user.click(
@@ -947,6 +1103,7 @@ describe('WorkspacePage', () => {
     vi.stubGlobal('MediaRecorder', class {})
     renderPage()
 
+    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
     await user.click(await screen.findByRole('button', { name: 'Record voice' }))
     expect(
       await screen.findByText(/Microphone permission was denied/i),
@@ -999,6 +1156,7 @@ describe('WorkspacePage', () => {
     })
     renderPage()
 
+    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
     const message = await screen.findByTestId('chat-message-msg-assistant')
     await user.click(within(message).getByRole('button', { name: 'Listen' }))
     await waitFor(() =>
@@ -1030,23 +1188,59 @@ describe('WorkspacePage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows a speaker button on guide explanations', async () => {
+  it('reads the branch digest when Listen is clicked', async () => {
+    const user = userEvent.setup()
     const root = makeNode('node-root', 'Photosynthesis', 0, null, {
       hook: 'How plants turn sunlight into food.',
     })
     const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
       hook: 'Capturing sunlight in the thylakoid.',
+      summary: 'Light reactions capture sunlight in the thylakoid.',
+      key_points: ['Captures sunlight', 'Produces ATP'],
       explanation: 'They happen in the **thylakoid** membrane.',
       explored_at: '2026-12-25T00:05:00Z',
     })
     vi.mocked(getWorkspace).mockResolvedValue(
       makeSnapshot('ready', { nodes: [root, branch] }),
     )
+    vi.mocked(speakText).mockResolvedValue(
+      new Blob(['wav'], { type: 'audio/wav' }),
+    )
+    class FakeAudio {
+      onended: (() => void) | null = null
+      onerror: (() => void) | null = null
+      play = vi.fn().mockResolvedValue(undefined)
+      pause = vi.fn()
+    }
+    vi.stubGlobal('Audio', FakeAudio)
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn(() => 'blob:digest-audio'),
+      configurable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+    })
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
     const panel = screen.getByTestId('guide-panel')
-    expect(within(panel).getByRole('button', { name: 'Listen' })).toBeInTheDocument()
+    expect(
+      within(within(panel).getByTestId('branch-explanation')).queryByRole(
+        'button',
+        { name: 'Listen' },
+      ),
+    ).not.toBeInTheDocument()
+    await user.click(within(panel).getByRole('button', { name: 'Listen' }))
+    await waitFor(() =>
+      expect(speakText).toHaveBeenCalledWith({
+        text: 'Capturing sunlight in the thylakoid. Light reactions capture sunlight in the thylakoid. Captures sunlight. Produces ATP.',
+        language_code: 'en-IN',
+        speaker: 'aparna_en_edtech',
+        workspace_id: 'ws-1',
+      }),
+    )
+    vi.unstubAllGlobals()
   })
 
   it('updates workspace language and TTS speaker from the header selector', async () => {
@@ -1189,7 +1383,7 @@ describe('WorkspacePage', () => {
     await waitFor(() => expect(requestRecap).toHaveBeenCalledTimes(2))
   })
 
-  it('shows mobile tabs and an outline list on small screens', async () => {
+  it('shows the mobile focus stack and a bottom branch sheet on small screens', async () => {
     const originalMatchMedia = window.matchMedia
     Object.defineProperty(window, 'matchMedia', {
       value: vi.fn().mockImplementation((query: string) => ({
@@ -1207,21 +1401,26 @@ describe('WorkspacePage', () => {
     vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
     renderPage()
 
-    expect(await screen.findByRole('tab', { name: 'Map' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Guide' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument()
+    const sheet = await screen.findByTestId('branch-sheet')
+    expect(sheet).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-mobile-stack')).toBeInTheDocument()
     expect(screen.queryByTestId('map-view-toggle')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('outline-list')).not.toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
       'data-variant',
       'center',
     )
-    const outline = screen.getByTestId('outline-list')
-    expect(outline).toHaveTextContent('Light Reactions')
-    expect(outline).toHaveTextContent('Calvin Cycle')
+    expect(screen.getByRole('tab', { name: 'Branch' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Guide' })).toBeInTheDocument()
 
-    fireEvent.click(within(outline).getByRole('button', { name: /Light Reactions/ }))
-    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+    expect(sheet).toHaveStyle({ height: '50dvh' })
+    fireEvent.click(screen.getByRole('button', { name: 'Expand branch panel' }))
+    expect(sheet).toHaveStyle({ height: '88dvh' })
+    fireEvent.click(screen.getByRole('button', { name: 'Expand branch panel' }))
+    expect(sheet).toHaveStyle({ height: '96px' })
+
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+    expect(screen.getByTestId('branch-sheet')).toHaveTextContent('Light Reactions')
 
     Object.defineProperty(window, 'matchMedia', {
       value: originalMatchMedia,

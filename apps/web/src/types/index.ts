@@ -54,6 +54,7 @@ export interface NodeRecord {
   title: string
   title_normalized: string
   hook: string
+  summary: string | null
   explanation: string | null
   key_points: string[]
   suggested_questions: string[]

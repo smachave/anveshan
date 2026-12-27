@@ -14,6 +14,7 @@ function makeNode(
     title: id,
     title_normalized: id,
     hook: '',
+    summary: null,
     explanation: null,
     key_points: [],
     suggested_questions: [],

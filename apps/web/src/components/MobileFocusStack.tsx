@@ -5,21 +5,23 @@ import { getLeafStatus, type FocusView } from './mindMapLayout'
 
 interface MobileFocusStackProps {
   focusView: FocusView
+  selectedNodeId: string | null
   sources: SourceRecord[]
   expandingNodeId: string | null
   newNodeIds: string[]
   actionsDisabled: boolean
-  onFocusNode: (nodeId: string) => void
+  onSelectNode: (nodeId: string) => void
   onExplore: (nodeId: string) => void
 }
 
 export default function MobileFocusStack({
   focusView,
+  selectedNodeId,
   sources,
   expandingNodeId,
   newNodeIds,
   actionsDisabled,
-  onFocusNode,
+  onSelectNode,
   onExplore,
 }: MobileFocusStackProps) {
   const sourceCounts = useMemo(() => {
@@ -33,7 +35,7 @@ export default function MobileFocusStack({
   }, [sources])
 
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
-  const { focus, children, selectedId } = focusView
+  const { focus, children } = focusView
   const leafStatus = getLeafStatus(
     focus,
     children,
@@ -42,7 +44,7 @@ export default function MobileFocusStack({
 
   return (
     <div
-      className="space-y-3 bg-stone-50 p-3"
+      className="h-full space-y-3 overflow-y-auto overscroll-contain bg-stone-50 p-3"
       data-testid="mindmap-mobile-stack"
     >
       <div className="flex justify-center">
@@ -51,12 +53,12 @@ export default function MobileFocusStack({
             node={focus}
             sourceCount={sourceCounts.get(focus.id) ?? 0}
             variant="center"
-            selected={focus.id === selectedId}
+            selected={focus.id === selectedNodeId}
             fluid
             expanding={focus.id === expandingNodeId}
             isNew={newNodeSet.has(focus.id)}
             actionsDisabled={actionsDisabled}
-            onSelect={onFocusNode}
+            onSelect={onSelectNode}
             onExplore={onExplore}
           />
         </div>
@@ -74,12 +76,12 @@ export default function MobileFocusStack({
                 node={child}
                 sourceCount={sourceCounts.get(child.id) ?? 0}
                 variant="child"
-                selected={child.id === selectedId}
+                selected={child.id === selectedNodeId}
                 fluid
                 expanding={child.id === expandingNodeId}
                 isNew={newNodeSet.has(child.id)}
                 actionsDisabled={actionsDisabled}
-                onSelect={onFocusNode}
+                onSelect={onSelectNode}
                 onExplore={onExplore}
               />
             </div>

@@ -1,9 +1,18 @@
 import { useEffect } from 'react'
 import { useNodesInitialized, useReactFlow } from '@xyflow/react'
 
+export type FitPadding =
+  | number
+  | {
+      top?: number
+      right?: number
+      bottom?: number
+      left?: number
+    }
+
 interface FitViewOnChangeProps {
   fitKey: string
-  padding: number
+  padding: FitPadding
   maxZoom: number
 }
 

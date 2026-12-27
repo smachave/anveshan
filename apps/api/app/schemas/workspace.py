@@ -69,6 +69,7 @@ class NodeRead(BaseModel):
     title: str
     title_normalized: str
     hook: str
+    summary: str | None
     explanation: str | None
     key_points: list[str]
     suggested_questions: list[str]

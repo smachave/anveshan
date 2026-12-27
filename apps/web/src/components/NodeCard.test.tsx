@@ -10,6 +10,7 @@ const node: NodeRecord = {
   title: 'A deliberately long branch title that wraps across several lines',
   title_normalized: 'a deliberately long branch title',
   hook: 'A long hook that needs more than one line to be read in full on a card.',
+  summary: null,
   explanation: null,
   key_points: [],
   suggested_questions: [],

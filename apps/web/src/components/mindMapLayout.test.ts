@@ -24,6 +24,7 @@ function makeNode(
     title,
     title_normalized: title.toLowerCase(),
     hook: `${title} hook`,
+    summary: null,
     explanation: null,
     key_points: [],
     suggested_questions: [],
