@@ -160,6 +160,8 @@ def test_delete_workspace_cleans_up_sarvam_and_db(client, db_session, fake_sarva
     workspace.kb_id = "kb-delete"
     workspace.builder_agent_id = "agent-builder-delete"
     workspace.tutor_agent_id = "agent-tutor-delete"
+    job = db_session.get(Job, uuid.UUID(created["job_id"]))
+    job.status = "done"
     db_session.commit()
 
     from app.models import SarvamSession
@@ -184,6 +186,18 @@ def test_delete_workspace_cleans_up_sarvam_and_db(client, db_session, fake_sarva
     }
     assert fake_sarvam.calls_of("delete_knowledge_base") == [{"kb_id": "kb-delete"}]
     assert not (storage.base_dir / storage_key).exists()
+
+
+def test_delete_workspace_rejects_active_job(client, fake_sarvam):
+    created = _create_document_workspace(client).json()
+    workspace_id = created["workspace_id"]
+
+    response = client.delete(f"/api/workspaces/{workspace_id}")
+
+    assert response.status_code == 409
+    assert "active job" in response.json()["detail"].lower()
+    assert client.get(f"/api/workspaces/{workspace_id}").status_code == 200
+    assert fake_sarvam.calls_of("delete_session") == []
 
 
 def test_phase_4_endpoints_validate_requests(client):

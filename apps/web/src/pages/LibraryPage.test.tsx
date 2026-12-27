@@ -1,17 +1,20 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listWorkspaces } from '../api/client'
+import { deleteWorkspace, listWorkspaces } from '../api/client'
 import LibraryPage from './LibraryPage'
 
 vi.mock('../api/client', () => ({
   listWorkspaces: vi.fn(),
   createWorkspace: vi.fn(),
+  deleteWorkspace: vi.fn(),
 }))
 
 describe('LibraryPage', () => {
   beforeEach(() => {
     vi.mocked(listWorkspaces).mockReset()
+    vi.mocked(deleteWorkspace).mockReset()
   })
 
   it('renders the empty state when there are no workspaces', async () => {
@@ -60,5 +63,50 @@ describe('LibraryPage', () => {
     expect(screen.getByText('provisioned')).toBeInTheDocument()
     expect(screen.getByText('5 nodes')).toBeInTheDocument()
     expect(screen.getByText(/Updated/)).toBeInTheDocument()
+  })
+
+  it('deletes a workspace after confirmation and shows the empty state', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listWorkspaces).mockResolvedValue([
+      {
+        id: 'ws-1',
+        user_id: 'user-1',
+        title: 'Photosynthesis',
+        description: 'Teach me photosynthesis',
+        mode: 'web',
+        status: 'ready',
+        language_code: 'en-IN',
+        tts_speaker: 'aparna_en_edtech',
+        kb_id: null,
+        builder_agent_id: 'agent-1',
+        tutor_agent_id: 'agent-2',
+        builder_version: 1,
+        tutor_version: 1,
+        session_epoch: 1,
+        graph_version: 1,
+        error_message: null,
+        created_at: '2026-12-25T00:00:00Z',
+        updated_at: '2026-12-25T00:00:00Z',
+        node_count: 5,
+      },
+    ])
+    vi.mocked(deleteWorkspace).mockResolvedValue(undefined)
+    render(
+      <MemoryRouter>
+        <LibraryPage />
+      </MemoryRouter>,
+    )
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Photosynthesis' }),
+    )
+    const dialog = await screen.findByTestId('delete-workspace-dialog')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Delete workspace' }),
+    )
+
+    await waitFor(() => expect(deleteWorkspace).toHaveBeenCalledWith('ws-1'))
+    expect(await screen.findByText('No workspaces yet')).toBeInTheDocument()
+    expect(screen.queryByText('Photosynthesis')).not.toBeInTheDocument()
   })
 })

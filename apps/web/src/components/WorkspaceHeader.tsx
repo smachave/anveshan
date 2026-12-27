@@ -13,6 +13,8 @@ interface WorkspaceHeaderProps {
   onRecap?: () => void
   recapDisabled?: boolean
   recapLoading?: boolean
+  onDelete?: () => void
+  deleteDisabled?: boolean
 }
 
 export default function WorkspaceHeader({
@@ -26,6 +28,8 @@ export default function WorkspaceHeader({
   onRecap,
   recapDisabled = false,
   recapLoading = false,
+  onDelete,
+  deleteDisabled = false,
 }: WorkspaceHeaderProps) {
   const explored = nodes.filter((node) => Boolean(node.explored_at)).length
   const total = nodes.length
@@ -75,6 +79,20 @@ export default function WorkspaceHeader({
             className="rounded-lg border border-moss/40 bg-white px-3 py-1.5 text-xs font-semibold text-moss transition hover:bg-leaf disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
           >
             {recapLoading ? 'Creating recap…' : 'Recap'}
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            disabled={deleteDisabled || !onDelete}
+            title={
+              deleteDisabled
+                ? 'Wait for the current job to finish'
+                : 'Delete this workspace'
+            }
+            data-testid="delete-workspace-button"
+            className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
+          >
+            Delete
           </button>
         </div>
       </div>

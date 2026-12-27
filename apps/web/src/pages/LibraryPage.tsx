@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { listWorkspaces } from '../api/client'
+import DeleteWorkspaceDialog from '../components/DeleteWorkspaceDialog'
 import NewWorkspaceModal from '../components/NewWorkspaceModal'
 import StatusBadge from '../components/StatusBadge'
 import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
@@ -24,6 +25,7 @@ export default function LibraryPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Workspace | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -100,10 +102,13 @@ export default function LibraryPage() {
       {!loading && !error && workspaces.length > 0 && (
         <ul className="mt-8 grid gap-4 sm:grid-cols-2">
           {workspaces.map((workspace) => (
-            <li key={workspace.id}>
+            <li
+              key={workspace.id}
+              className="flex h-full flex-col rounded-2xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-moss/40 hover:shadow-md"
+            >
               <Link
                 to={`/workspaces/${workspace.id}`}
-                className="block h-full rounded-2xl border border-stone-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-moss/40 hover:shadow-md"
+                className="block flex-1 rounded-t-2xl p-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-moss/40"
               >
                 <div className="flex items-start justify-between gap-3">
                   <h2 className="text-base font-semibold text-ink">{workspace.title}</h2>
@@ -131,6 +136,16 @@ export default function LibraryPage() {
                   Updated {formatUpdatedAt(workspace.updated_at)}
                 </p>
               </Link>
+              <div className="flex items-center justify-end border-t border-stone-100 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(workspace)}
+                  aria-label={`Delete ${workspace.title}`}
+                  className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                >
+                  Delete
+                </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -142,6 +157,17 @@ export default function LibraryPage() {
         onCreated={(workspaceId) => {
           setModalOpen(false)
           navigate(`/workspaces/${workspaceId}`)
+        }}
+      />
+
+      <DeleteWorkspaceDialog
+        workspace={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={(workspaceId) => {
+          setWorkspaces((current) =>
+            current.filter((workspace) => workspace.id !== workspaceId),
+          )
+          setDeleteTarget(null)
         }}
       />
     </div>

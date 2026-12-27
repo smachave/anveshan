@@ -181,6 +181,13 @@ def test_recap_endpoint_validates_and_enqueues(
     ).json()
     not_ready = client.post(f"/api/workspaces/{queued['workspace_id']}/recap")
     assert not_ready.status_code == 400
+    db = session_factory()
+    try:
+        job = db.get(Job, uuid.UUID(queued["job_id"]))
+        job.status = "done"
+        db.commit()
+    finally:
+        db.close()
     assert client.delete(f"/api/workspaces/{queued['workspace_id']}").status_code == 204
 
     workspace_id, snapshot = _setup_ready_workspace(

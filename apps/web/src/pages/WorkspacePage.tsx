@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   expandNode,
   getWorkspace,
@@ -9,6 +9,7 @@ import {
 } from '../api/client'
 import AddSourceModal from '../components/AddSourceModal'
 import ChatPanel from '../components/ChatPanel'
+import DeleteWorkspaceDialog from '../components/DeleteWorkspaceDialog'
 import GuidePanel, { type QuestionPrefill } from '../components/GuidePanel'
 import MindMapCanvas, { type FocusRequest } from '../components/MindMapCanvas'
 import OutlineList from '../components/OutlineList'
@@ -77,6 +78,7 @@ function progressMessage(workspace: Workspace): { title: string; detail: string 
 
 export default function WorkspacePage() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -98,6 +100,7 @@ export default function WorkspacePage() {
   const [newNodeIds, setNewNodeIds] = useState<string[]>([])
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
   const [addSourceOpen, setAddSourceOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(
     new Set(),
   )
@@ -571,6 +574,8 @@ export default function WorkspacePage() {
         onRecap={() => void handleRecap()}
         recapDisabled={recapDisabled}
         recapLoading={recapLoading}
+        onDelete={() => setDeleteOpen(true)}
+        deleteDisabled={Boolean(active_job)}
       />
 
       {recapFailure && (
@@ -872,6 +877,15 @@ export default function WorkspacePage() {
         onUploaded={() => {
           setAddSourceOpen(false)
           setReloadKey((key) => key + 1)
+        }}
+      />
+
+      <DeleteWorkspaceDialog
+        workspace={deleteOpen ? workspace : null}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => {
+          setDeleteOpen(false)
+          navigate('/', { replace: true })
         }}
       />
     </div>

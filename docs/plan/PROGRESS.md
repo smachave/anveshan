@@ -285,6 +285,16 @@
 - Files changed: `apps/api/app/services/documents.py`, `apps/api/app/services/provisioning.py`, `apps/api/scripts/wipe_data.py` (new), `apps/api/tests/test_add_document.py`, `apps/api/tests/test_provisioning.py`, `apps/api/tests/test_wipe_data.py` (new), `README.md`, `docs/plan/PROGRESS.md`.
 - Next: run the wipe script with `--dry-run` against the target environment, then `--yes` when ready.
 
+### 2026-12-27 — Delete workspace from the UI
+
+- Added `DeleteWorkspaceDialog` with confirmation, pending state, and API error display; wired it into the library cards and the workspace header.
+- Library cards now expose a sibling Delete action (not nested inside the card link) and remove the card locally after a successful delete; deleting the last workspace shows the empty state.
+- Workspace page Delete navigates back to the library with `replace: true`; the button is disabled while an active job exists.
+- Backend `DELETE /api/workspaces/{id}` now returns `409` when a queued/running job exists, preventing deletion from racing the worker.
+- Tests: frontend 40 tests pass (`npm test`) and `npm run build` passes; full backend suite passes under `uv run pytest` (including the new active-job `409` test).
+- Files changed: `apps/api/app/routers/workspaces.py`, `apps/api/tests/test_workspace_creation.py`, `apps/api/tests/test_recap.py`, `apps/web/src/components/DeleteWorkspaceDialog.tsx` (new), `apps/web/src/components/DeleteWorkspaceDialog.test.tsx` (new), `apps/web/src/components/WorkspaceHeader.tsx`, `apps/web/src/pages/LibraryPage.tsx`, `apps/web/src/pages/LibraryPage.test.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/plan/PROGRESS.md`.
+- Next: commit.
+
 ## How to update this file
 
 At the end of each session, add:

@@ -383,6 +383,12 @@ def delete_workspace(
     storage: Storage = Depends(get_storage),
 ) -> Response:
     workspace = get_owned_workspace(db, user, workspace_id)
+    active_job = _active_job_for(db, workspace.id)
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An active job is already running for this workspace ({active_job.id})",
+        )
 
     sessions = list(
         db.scalars(

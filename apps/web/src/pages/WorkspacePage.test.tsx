@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addDocument,
+  deleteWorkspace,
   expandNode,
   getWorkspace,
   requestRecap,
@@ -27,6 +28,7 @@ import WorkspacePage from './WorkspacePage'
 
 vi.mock('../api/client', () => ({
   getWorkspace: vi.fn(),
+  deleteWorkspace: vi.fn(),
   retryWorkspace: vi.fn(),
   updateWorkspace: vi.fn(),
   expandNode: vi.fn(),
@@ -207,6 +209,7 @@ function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/workspaces/ws-1']}>
       <Routes>
+        <Route path="/" element={<div>Library</div>} />
         <Route path="/workspaces/:id" element={<WorkspacePage />} />
       </Routes>
     </MemoryRouter>,
@@ -216,6 +219,7 @@ function renderPage() {
 describe('WorkspacePage', () => {
   beforeEach(() => {
     vi.mocked(getWorkspace).mockReset()
+    vi.mocked(deleteWorkspace).mockReset()
     vi.mocked(retryWorkspace).mockReset()
     vi.mocked(updateWorkspace).mockReset()
     vi.mocked(expandNode).mockReset()
@@ -1056,5 +1060,28 @@ describe('WorkspacePage', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('add-source-modal')).not.toBeInTheDocument(),
     )
+  })
+
+  it('deletes the workspace and returns to the library', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    vi.mocked(deleteWorkspace).mockResolvedValue(undefined)
+    renderPage()
+
+    await user.click(await screen.findByTestId('delete-workspace-button'))
+    const dialog = await screen.findByTestId('delete-workspace-dialog')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Delete workspace' }),
+    )
+
+    await waitFor(() => expect(deleteWorkspace).toHaveBeenCalledWith('ws-1'))
+    expect(await screen.findByText('Library')).toBeInTheDocument()
+  })
+
+  it('disables delete while a job is active', async () => {
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('provisioning'))
+    renderPage()
+
+    expect(await screen.findByTestId('delete-workspace-button')).toBeDisabled()
   })
 })
