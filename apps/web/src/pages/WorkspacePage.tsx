@@ -11,7 +11,7 @@ import AddSourceModal from '../components/AddSourceModal'
 import ChatPanel from '../components/ChatPanel'
 import DeleteWorkspaceDialog from '../components/DeleteWorkspaceDialog'
 import GuidePanel, { type QuestionPrefill } from '../components/GuidePanel'
-import MindMapCanvas, { type FocusRequest } from '../components/MindMapCanvas'
+import MindMapCanvas, { type MapViewMode } from '../components/MindMapCanvas'
 import OutlineList from '../components/OutlineList'
 import WorkspaceHeader from '../components/WorkspaceHeader'
 import { useMediaQuery } from '../hooks/useMediaQuery'
@@ -84,6 +84,8 @@ export default function WorkspacePage() {
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null)
+  const [mapViewMode, setMapViewMode] = useState<MapViewMode>('focus')
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
   const [languageUpdating, setLanguageUpdating] = useState(false)
@@ -98,7 +100,6 @@ export default function WorkspacePage() {
     null,
   )
   const [newNodeIds, setNewNodeIds] = useState<string[]>([])
-  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
   const [addSourceOpen, setAddSourceOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(
@@ -228,23 +229,10 @@ export default function WorkspacePage() {
       lastJob.id !== lastHandledDoneJobIdRef.current
     ) {
       lastHandledDoneJobIdRef.current = lastJob.id
-      const targetId =
-        typeof lastJob.payload.node_id === 'string'
-          ? lastJob.payload.node_id
-          : null
       const addedIds = snapshot.nodes
         .filter((node) => !knownNodeIdsRef.current.has(node.id))
         .map((node) => node.id)
       setNewNodeIds(addedIds)
-      if (targetId) {
-        setSelectedNodeId(targetId)
-        setFocusRequest({
-          nodeIds: [targetId, ...addedIds],
-          version: Date.now(),
-        })
-      } else if (addedIds.length > 0) {
-        setFocusRequest({ nodeIds: addedIds, version: Date.now() })
-      }
       setPendingExpandNodeId(null)
       setExpandError(null)
       if (newHighlightTimerRef.current) {
@@ -273,6 +261,12 @@ export default function WorkspacePage() {
   }, [snapshot])
 
   useEffect(() => {
+    setFocusedNodeId(null)
+    setSelectedNodeId(null)
+    setMapViewMode('focus')
+  }, [id])
+
+  useEffect(() => {
     if (!snapshot || !selectedNodeId) {
       return
     }
@@ -281,10 +275,33 @@ export default function WorkspacePage() {
     }
   }, [snapshot, selectedNodeId])
 
-  const handleSelectNode = useCallback((nodeId: string) => {
+  useEffect(() => {
+    if (!snapshot || !focusedNodeId) {
+      return
+    }
+    if (!snapshot.nodes.some((node) => node.id === focusedNodeId)) {
+      setFocusedNodeId(null)
+    }
+  }, [snapshot, focusedNodeId])
+
+  const handleFocusNode = useCallback((nodeId: string) => {
+    setFocusedNodeId(nodeId)
     setSelectedNodeId(nodeId)
+    setMapViewMode('focus')
     setExpandError(null)
     setPrefillQuestion(null)
+  }, [])
+
+  const handleOverview = useCallback(() => {
+    setFocusedNodeId(null)
+    setSelectedNodeId(null)
+    setMapViewMode('focus')
+    setExpandError(null)
+    setPrefillQuestion(null)
+  }, [])
+
+  const handleClearNodeContext = useCallback(() => {
+    setSelectedNodeId(null)
   }, [])
 
   const handleExpand = useCallback(
@@ -294,7 +311,9 @@ export default function WorkspacePage() {
       }
       setExpandError(null)
       setPendingExpandNodeId(nodeId)
+      setFocusedNodeId(nodeId)
       setSelectedNodeId(nodeId)
+      setMapViewMode('focus')
       setPrefillQuestion(null)
       setLastExpandAttempt({ nodeId, question })
       try {
@@ -319,7 +338,9 @@ export default function WorkspacePage() {
   )
 
   const handlePrefillQuestion = useCallback((nodeId: string, question: string) => {
+    setFocusedNodeId(nodeId)
     setSelectedNodeId(nodeId)
+    setMapViewMode('focus')
     setExpandError(null)
     setPrefillQuestion({ nodeId, question, key: Date.now() })
   }, [])
@@ -698,13 +719,14 @@ export default function WorkspacePage() {
             <MindMapCanvas
               nodes={nodes}
               sources={sources}
-              selectedNodeId={selectedNodeId}
+              focusedNodeId={focusedNodeId}
+              viewMode={mapViewMode}
+              onViewModeChange={setMapViewMode}
               expandingNodeId={expandingNodeId}
               newNodeIds={newNodeIds}
               actionsDisabled={actionsDisabled}
-              focusRequest={focusRequest}
-              onSelectNode={handleSelectNode}
-              onClearSelection={() => setSelectedNodeId(null)}
+              onFocusNode={handleFocusNode}
+              onOverview={handleOverview}
               onExplore={handleExploreFromNode}
             />
             <GuidePanel
@@ -712,8 +734,9 @@ export default function WorkspacePage() {
               nodes={nodes}
               sources={sources}
               selectedNode={selectedNode}
-              onClearSelection={() => setSelectedNodeId(null)}
-              onSelectNode={handleSelectNode}
+              onClearSelection={handleOverview}
+              onClearNodeContext={handleClearNodeContext}
+              onSelectNode={handleFocusNode}
               onExpand={(nodeId, question) => void handleExpand(nodeId, question)}
               expandingNodeId={expandingNodeId}
               actionsDisabled={actionsDisabled}
@@ -763,13 +786,14 @@ export default function WorkspacePage() {
                 <MindMapCanvas
                   nodes={nodes}
                   sources={sources}
-                  selectedNodeId={selectedNodeId}
+                  focusedNodeId={focusedNodeId}
+                  viewMode={mapViewMode}
+                  onViewModeChange={setMapViewMode}
                   expandingNodeId={expandingNodeId}
                   newNodeIds={newNodeIds}
                   actionsDisabled={actionsDisabled}
-                  focusRequest={focusRequest}
-                  onSelectNode={handleSelectNode}
-                  onClearSelection={() => setSelectedNodeId(null)}
+                  onFocusNode={handleFocusNode}
+                  onOverview={handleOverview}
                   onExplore={handleExploreFromNode}
                 />
                 <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
@@ -785,7 +809,7 @@ export default function WorkspacePage() {
                       sources={sources}
                       selectedNodeId={selectedNodeId}
                       onSelectNode={(nodeId) => {
-                        handleSelectNode(nodeId)
+                        handleFocusNode(nodeId)
                         setMobileTab('guide')
                       }}
                     />
@@ -800,8 +824,9 @@ export default function WorkspacePage() {
                 nodes={nodes}
                 sources={sources}
                 selectedNode={selectedNode}
-                onClearSelection={() => setSelectedNodeId(null)}
-                onSelectNode={handleSelectNode}
+                onClearSelection={handleOverview}
+                onClearNodeContext={handleClearNodeContext}
+                onSelectNode={handleFocusNode}
                 onExpand={(nodeId, question) => void handleExpand(nodeId, question)}
                 expandingNodeId={expandingNodeId}
                 actionsDisabled={actionsDisabled}
@@ -823,7 +848,7 @@ export default function WorkspacePage() {
                   workspace={workspace}
                   messages={messages}
                   selectedNode={selectedNode}
-                  onClearNodeContext={() => setSelectedNodeId(null)}
+                  onClearNodeContext={handleClearNodeContext}
                   disabled={actionsDisabled}
                   onRefresh={() => setReloadKey((key) => key + 1)}
                 />

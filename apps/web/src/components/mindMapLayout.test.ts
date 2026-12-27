@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest'
+import type { NodeRecord } from '../types'
+import {
+  FOCUS_CENTER_HEIGHT,
+  FOCUS_CENTER_WIDTH,
+  FOCUS_CHILD_HEIGHT,
+  FOCUS_CHILD_WIDTH,
+  getBreadcrumb,
+  getFocusView,
+  getLeafStatus,
+  getRadialPositions,
+  type Point,
+} from './mindMapLayout'
+
+function makeNode(
+  id: string,
+  title: string,
+  depth: number,
+  parentId: string | null,
+  sortOrder = 0,
+): NodeRecord {
+  return {
+    id,
+    workspace_id: 'ws-1',
+    parent_id: parentId,
+    title,
+    title_normalized: title.toLowerCase(),
+    hook: `${title} hook`,
+    explanation: null,
+    key_points: [],
+    suggested_questions: [],
+    depth,
+    sort_order: sortOrder,
+    origin: depth === 0 ? 'root' : 'web',
+    explored_at: null,
+    created_by_job_id: 'job-1',
+    created_at: '2026-12-25T00:00:00Z',
+    updated_at: '2026-12-25T00:00:00Z',
+  }
+}
+
+function overlaps(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  )
+}
+
+describe('mindMapLayout', () => {
+  const root = makeNode('root', 'Photosynthesis', 0, null)
+  const branchB = makeNode('branch-b', 'Calvin Cycle', 1, 'root', 1)
+  const branchA = makeNode('branch-a', 'Light Reactions', 1, 'root', 0)
+  const child = makeNode('child', 'Photosystem II', 2, 'branch-a', 0)
+  const nodes = [root, branchB, branchA, child]
+
+  it('focuses the root by default and sorts its direct children', () => {
+    const view = getFocusView(nodes, null)
+
+    expect(view?.focus.id).toBe('root')
+    expect(view?.parent).toBeNull()
+    expect(view?.children.map((node) => node.id)).toEqual([
+      'branch-a',
+      'branch-b',
+    ])
+    expect(view?.breadcrumb.map((node) => node.id)).toEqual(['root'])
+  })
+
+  it('returns only the focused node, its parent, and its direct children', () => {
+    const view = getFocusView(nodes, 'branch-a')
+
+    expect(view?.focus.id).toBe('branch-a')
+    expect(view?.parent?.id).toBe('root')
+    expect(view?.children.map((node) => node.id)).toEqual(['child'])
+    expect(view?.breadcrumb.map((node) => node.id)).toEqual([
+      'root',
+      'branch-a',
+    ])
+  })
+
+  it('falls back to the root when the focused node is missing', () => {
+    const view = getFocusView(nodes, 'missing')
+
+    expect(view?.focus.id).toBe('root')
+  })
+
+  it('builds a breadcrumb and stops on a parent cycle', () => {
+    const cyclic = [
+      makeNode('a', 'A', 1, 'b'),
+      makeNode('b', 'B', 1, 'a'),
+    ]
+
+    expect(getBreadcrumb(cyclic, 'a').map((node) => node.id)).toEqual([
+      'b',
+      'a',
+    ])
+  })
+
+  it('places up to six children around the center without overlap', () => {
+    const center = {
+      x: 0,
+      y: 0,
+      width: FOCUS_CENTER_WIDTH,
+      height: FOCUS_CENTER_HEIGHT,
+    }
+
+    for (let count = 1; count <= 6; count += 1) {
+      const positions = getRadialPositions(count)
+      const boxes = positions.map((position: Point) => ({
+        x: position.x,
+        y: position.y,
+        width: FOCUS_CHILD_WIDTH,
+        height: FOCUS_CHILD_HEIGHT,
+      }))
+
+      expect(boxes).toHaveLength(count)
+      for (const box of boxes) {
+        expect(overlaps(center, box)).toBe(false)
+      }
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          expect(overlaps(boxes[i], boxes[j])).toBe(false)
+        }
+      }
+    }
+  })
+
+  it('returns leaf status only when there are no children', () => {
+    expect(getLeafStatus(root, [branchA], false)).toBeNull()
+    expect(getLeafStatus(branchA, [], true)).toContain('Researching')
+    expect(getLeafStatus(branchA, [], false)).toContain('No branches yet')
+    expect(
+      getLeafStatus(makeNode('deep', 'Deep', 5, 'branch-a'), [], false),
+    ).toContain('Deepest level reached')
+  })
+})

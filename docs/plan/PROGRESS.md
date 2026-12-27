@@ -316,6 +316,19 @@
 - Files changed: `apps/api/app/database.py` (new), `apps/api/app/db.py`, `apps/api/alembic/env.py`, `apps/api/app/worker.py`, `apps/api/tests/conftest.py`, `docs/plan/PROGRESS.md`.
 - Next: push to `master` and verify the deploy workflow migrates and deploys.
 
+### 2026-12-27 — Focused radial map navigation and whole-map toggle
+
+- Replaced the global dagre canvas with a focused branch view: the selected node sits in the center, its direct children are arranged radially around it, and only that neighborhood is rendered. Parent navigation is available through a toolbar button and breadcrumb.
+- Added a `Focus | Whole map` toggle. Whole map uses dagre left-to-right with compact overview cards, a MiniMap, and a highlighted root-to-focused path; clicking any overview node switches to focus mode on that node.
+- Added a stacked focus view for phones (<640px) that reuses the same focus state and cards; the whole-map toggle is hidden there and the existing outline remains the full-map navigation.
+- Expansion now focuses the target node when research starts, so new children fan out around it when the job completes. Completion no longer steals focus if the user navigated away.
+- Extracted shared `NodeCard`, added pure focus/radial and whole-map layout modules, and added `FitViewOnChange` so viewport fitting waits for React Flow node measurement and does not re-fit on polling updates.
+- Decisions: keep `@xyflow/react`; keep `dagre` for the whole-map overview only; radial layout is reserved for the max-7-node focus view; pane click / “Back to overview” returns to root overview; clearing chat node context does not move the camera.
+- Tests: frontend 50 tests pass (`npm test`), including new layout unit tests and page tests for focus, parent navigation, whole-map toggle, leaf state, and mobile stack; `npm run build` passes. Verified focus, whole-map, and mobile views in a browser against a mock API.
+- Known issues: none from this change. The focus view fits six children at roughly 0.74 zoom on the desktop canvas; titles/hooks are line-clamped and full text remains in the guide panel.
+- Files changed: `apps/web/src/components/NodeCard.tsx` (new), `apps/web/src/components/MindMapNode.tsx`, `apps/web/src/components/MindMapCanvas.tsx`, `apps/web/src/components/FocusMapView.tsx` (new), `apps/web/src/components/WholeMapView.tsx` (new), `apps/web/src/components/MobileFocusStack.tsx` (new), `apps/web/src/components/MapToolbar.tsx` (new), `apps/web/src/components/FitViewOnChange.tsx` (new), `apps/web/src/components/mindMapLayout.ts` (new), `apps/web/src/components/mindMapLayout.test.ts` (new), `apps/web/src/components/wholeMapLayout.ts` (new), `apps/web/src/components/wholeMapLayout.test.ts` (new), `apps/web/src/components/GuidePanel.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/plan/PROGRESS.md`.
+- Next: commit the map navigation change.
+
 ## How to update this file
 
 At the end of each session, add:

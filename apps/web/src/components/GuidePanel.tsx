@@ -23,6 +23,7 @@ interface GuidePanelProps {
   sources: SourceRecord[]
   selectedNode: NodeRecord | null
   onClearSelection: () => void
+  onClearNodeContext?: () => void
   onSelectNode?: (nodeId: string) => void
   onExpand: (nodeId: string, question?: string) => void
   expandingNodeId?: string | null
@@ -177,6 +178,7 @@ export default function GuidePanel({
   sources,
   selectedNode,
   onClearSelection,
+  onClearNodeContext = onClearSelection,
   onSelectNode,
   onExpand,
   expandingNodeId = null,
@@ -288,7 +290,7 @@ export default function GuidePanel({
             workspace={workspace}
             messages={messages}
             selectedNode={null}
-            onClearNodeContext={onClearSelection}
+            onClearNodeContext={onClearNodeContext}
             disabled={chatDisabled}
             onRefresh={onRefreshChat}
           />
@@ -511,7 +513,7 @@ export default function GuidePanel({
           workspace={workspace}
           messages={messages}
           selectedNode={selectedNode}
-          onClearNodeContext={onClearSelection}
+          onClearNodeContext={onClearNodeContext}
           disabled={chatDisabled}
           onRefresh={onRefreshChat}
         />
