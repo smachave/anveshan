@@ -285,6 +285,17 @@
 - Files changed: `apps/api/app/services/documents.py`, `apps/api/app/services/provisioning.py`, `apps/api/scripts/wipe_data.py` (new), `apps/api/tests/test_add_document.py`, `apps/api/tests/test_provisioning.py`, `apps/api/tests/test_wipe_data.py` (new), `README.md`, `docs/plan/PROGRESS.md`.
 - Next: run the wipe script with `--dry-run` against the target environment, then `--yes` when ready.
 
+### 2026-12-27 — GitHub Actions CI/CD pipeline
+
+- Added `.github/workflows/ci-cd.yml`: runs on pull requests and pushes to `master`; `test-api` (pytest against a `postgres:17` service container), `test-web` (`npm test` + `npm run build`), and a `deploy` job gated on both tests for pushes to `master` only.
+- Deploy job links the Vercel project, runs `alembic upgrade head` against Neon `main` using `DATABASE_URL_DIRECT`, deploys with `vercel deploy --prod --yes` (remote build), and smoke-checks `/api/health`.
+- Required GitHub repository secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `DATABASE_URL_DIRECT`. Application secrets remain in Vercel.
+- Updated `README.md` with the automated pipeline, required secrets, and manual deployment fallback.
+- Decisions: production deploys only from `master`; tests gate deployment; migrations run before deploy (keep migrations additive/backward-compatible); API tests use a throwaway Postgres service instead of Neon.
+- Known issues: workflow has not run yet — secrets must be added in GitHub; if Vercel Git integration is connected, disable it to avoid racing with Actions.
+- Files changed: `.github/workflows/ci-cd.yml` (new), `README.md`, `docs/plan/PROGRESS.md`.
+- Next: add the four GitHub secrets, push to `master`, and verify the first workflow run.
+
 ### 2026-12-27 — Delete workspace from the UI
 
 - Added `DeleteWorkspaceDialog` with confirmation, pending state, and API error display; wired it into the library cards and the workspace header.

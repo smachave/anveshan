@@ -137,7 +137,28 @@ The project uses Vercel Services (beta) for the Vite frontend and FastAPI API, a
 - `daemons.worker` → `apps/api/Dockerfile`, command `python -m app.worker`, one instance in `sin1`
 - Top-level rewrites: `/api/*` → `api`, everything else → `web`
 
-### 1. Link and provision
+### Automated deployment (GitHub Actions)
+
+`.github/workflows/ci-cd.yml` runs on every pull request and every push to `master`:
+
+- `test-api` — runs `uv run pytest` against a throwaway Postgres service container (no Neon or Sarvam credentials needed).
+- `test-web` — runs `npm test` and `npm run build`.
+- `deploy` — only on pushes to `master`, after both test jobs pass: links the Vercel project, runs `alembic upgrade head` against Neon `main`, deploys with `vercel deploy --prod --yes` (remote build), and checks `/api/health`.
+
+Add these repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+|---|---|
+| `VERCEL_TOKEN` | Vercel account token scoped to team `saurabh-20a5` |
+| `VERCEL_ORG_ID` | `team_bP2dZ5GAAFqmwfuMlX5SJ5bf` (from `.vercel/project.json`) |
+| `VERCEL_PROJECT_ID` | `prj_OML289g4dwXpSBEDsp1CaO5UrF5i` (from `.vercel/project.json`) |
+| `DATABASE_URL_DIRECT` | Neon `main` direct connection string |
+
+Application secrets stay in Vercel; the workflow only needs the four secrets above. Migrations run before the deploy, so keep them additive and backward-compatible. If the Vercel project is also connected to GitHub's Git integration, disable automatic Git deployments so it does not race with the workflow.
+
+### Manual deployment (fallback)
+
+#### 1. Link and provision
 
 ```bash
 vercel link --yes --scope <team> --project anveshan
@@ -146,7 +167,7 @@ vercel blob create-store anveshan-uploads --access private --region sin1 --yes
 
 The Blob store connection adds `BLOB_READ_WRITE_TOKEN` to the project.
 
-### 2. Environment variables (Production)
+#### 2. Environment variables (Production)
 
 Set these in Vercel (never commit or print secret values):
 
@@ -162,7 +183,7 @@ Set these in Vercel (never commit or print secret values):
 
 Optional: `MAX_UPLOAD_BYTES` (defaults to 4 MB in production and 20 MB in development).
 
-### 3. Migrate the production database
+#### 3. Migrate the production database
 
 Run Alembic against the Neon `main` direct connection string before deploying:
 
@@ -171,7 +192,7 @@ cd apps/api
 DATABASE_URL_DIRECT="<neon-main-direct-url>" uv run alembic upgrade head
 ```
 
-### 4. Deploy
+#### 4. Deploy
 
 ```bash
 vercel --prod --yes
@@ -185,7 +206,7 @@ vercel logs --deployment <production-url> --since 10m
 curl https://<production-url>/api/health
 ```
 
-### 5. Seed the demo workspace
+#### 5. Seed the demo workspace
 
 The seed script creates a demo user/workspace through the public API, runs the full bootstrap flow, expands the first branch, and prints the workspace URL plus cookie instructions. It is idempotent via `apps/api/scripts/.demo_session.json`; pass `--force` to delete and recreate the demo workspace.
 
@@ -194,7 +215,7 @@ cd apps/api
 uv run python scripts/seed_demo.py --base-url https://<production-url>
 ```
 
-### 6. Wipe all data (reset)
+#### 6. Wipe all data (reset)
 
 `apps/api/scripts/wipe_data.py` removes all Anveshan data:
 
