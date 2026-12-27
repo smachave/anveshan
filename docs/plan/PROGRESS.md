@@ -306,6 +306,16 @@
 - Files changed: `apps/api/app/routers/workspaces.py`, `apps/api/tests/test_workspace_creation.py`, `apps/api/tests/test_recap.py`, `apps/web/src/components/DeleteWorkspaceDialog.tsx` (new), `apps/web/src/components/DeleteWorkspaceDialog.test.tsx` (new), `apps/web/src/components/WorkspaceHeader.tsx`, `apps/web/src/pages/LibraryPage.tsx`, `apps/web/src/pages/LibraryPage.test.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/plan/PROGRESS.md`.
 - Next: commit.
 
+### 2026-12-27 — Fix deploy migration import-time engine crash
+
+- Root cause: the deploy workflow's migration step only sets `DATABASE_URL_DIRECT`, but `alembic/env.py` imported `normalize_database_url` from `app.db`, whose module-level `engine = make_engine(_settings.database_url)` ran at import time with an empty `DATABASE_URL` and raised `sqlalchemy.exc.ArgumentError: Could not parse SQLAlchemy URL from given URL string`.
+- Moved `normalize_database_url`, `make_engine`, and `make_session_factory` into a new side-effect-free `app/database.py`; `app/db.py` now only owns the app-wide engine/session factory and `get_db`. Updated `alembic/env.py`, `app/worker.py`, and `tests/conftest.py` to import the helpers from `app.database` (also removes the same import-time hazard from the worker).
+- Verified `alembic upgrade head --sql` succeeds with `DATABASE_URL` empty and only `DATABASE_URL_DIRECT` set; backend tests pass.
+- Decisions: keep `app/db.py` as the single place that creates the module-level engine; pure DB helpers live in `app/database.py`.
+- Known issues: none from this fix.
+- Files changed: `apps/api/app/database.py` (new), `apps/api/app/db.py`, `apps/api/alembic/env.py`, `apps/api/app/worker.py`, `apps/api/tests/conftest.py`, `docs/plan/PROGRESS.md`.
+- Next: push to `master` and verify the deploy workflow migrates and deploys.
+
 ## How to update this file
 
 At the end of each session, add:

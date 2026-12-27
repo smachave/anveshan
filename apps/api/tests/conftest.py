@@ -11,7 +11,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
-from app.db import get_db, make_session_factory, normalize_database_url
+from app.database import make_session_factory, normalize_database_url
+from app.db import get_db
 from app.deps import get_sarvam_service, get_storage
 from app.main import app
 from app.models import Base
