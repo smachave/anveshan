@@ -255,7 +255,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     expect(await screen.findByTestId('mind-map-canvas')).toBeInTheDocument()
-    expect(screen.getByTestId('mindmap-node-node-root')).toBeInTheDocument()
+    expect(await screen.findByTestId('mindmap-node-node-root')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-2')).toBeInTheDocument()
     expect(screen.getByText('Light Reactions')).toBeInTheDocument()

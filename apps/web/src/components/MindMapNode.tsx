@@ -47,7 +47,7 @@ export default function MindMapNode({ data }: NodeProps<MindMapFlowNode>) {
   const isOverview = variant === 'overview'
 
   return (
-    <div className="relative">
+    <div className="mindmap-node-shell relative">
       {isOverview ? (
         <>
           <Handle

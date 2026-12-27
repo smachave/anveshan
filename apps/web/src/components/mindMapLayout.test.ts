@@ -6,6 +6,7 @@ import {
   FOCUS_CHILD_HEIGHT,
   FOCUS_CHILD_WIDTH,
   getBreadcrumb,
+  getFocusFitKey,
   getFocusView,
   getLeafStatus,
   getRadialPositions,
@@ -120,6 +121,29 @@ describe('mindMapLayout', () => {
 
     expect(view?.focus.id).toBe('root')
     expect(view?.selectedId).toBe('root')
+  })
+
+  it('builds the fit key from the effective focus and ordered children', () => {
+    const rootView = getFocusView(nodes, null)
+    const branchView = getFocusView(nodes, 'branch-a')
+    const leafView = getFocusView(nodes, 'child')
+
+    expect(rootView && getFocusFitKey(rootView)).toBe(
+      'root:branch-a,branch-b',
+    )
+    expect(branchView && getFocusFitKey(branchView)).toBe('branch-a:child')
+    expect(leafView && getFocusFitKey(leafView)).toBe('branch-a:child')
+  })
+
+  it('keeps the fit key stable when only the selected leaf changes', () => {
+    const parentSelected = getFocusView(nodes, 'branch-a')
+    const leafSelected = getFocusView(nodes, 'child')
+
+    expect(parentSelected?.selectedId).toBe('branch-a')
+    expect(leafSelected?.selectedId).toBe('child')
+    expect(parentSelected && getFocusFitKey(parentSelected)).toBe(
+      leafSelected && getFocusFitKey(leafSelected),
+    )
   })
 
   it('builds a breadcrumb and stops on a parent cycle', () => {

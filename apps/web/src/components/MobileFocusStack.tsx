@@ -46,7 +46,7 @@ export default function MobileFocusStack({
       data-testid="mindmap-mobile-stack"
     >
       <div className="flex justify-center">
-        <div className="w-full max-w-[320px]">
+        <div key={focus.id} className="mindmap-mobile-card w-full max-w-[320px]">
           <NodeCard
             node={focus}
             sourceCount={sourceCounts.get(focus.id) ?? 0}
@@ -67,7 +67,7 @@ export default function MobileFocusStack({
           {children.map((child) => (
             <div
               key={child.id}
-              className="flex w-full max-w-[320px] flex-col items-center"
+              className="mindmap-mobile-card flex w-full max-w-[320px] flex-col items-center"
             >
               <div className="h-4 w-px bg-stone-300" aria-hidden="true" />
               <NodeCard

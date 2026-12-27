@@ -95,6 +95,16 @@
 - README updated with local setup, tests, production deployment steps, architecture summary, demo seed, and known limitations.
 - Tests: 100 backend tests pass (8 new recap tests + 4 new storage tests); 33 frontend tests pass (5 new recap/mobile tests); `npm run build` passes.
 
+### Follow-up — Focus view polish
+
+- Leaf nodes are no longer isolated in the focus view. Selecting a leaf keeps it selected for the Guide/Chat panel but centers its parent, with the leaf highlighted as one of the parent's children. Root-only and orphan leaves still center themselves because they have no parent view.
+- Expanding a leaf keeps the parent centered while the job runs; once children arrive, the leaf becomes the new focus automatically. Failed expansions leave the parent view in place and keep the error/retry state on the selected leaf.
+- Removed the horizontally scrolling breadcrumb strip from the map toolbar. The “Parent: …” button remains for upward navigation, with whole-map/outline navigation unchanged.
+- Focus changes now refit the viewport through `getFocusFitKey` (effective focus + ordered children), with animated `fitView` easing. Selection-only changes do not refit.
+- Added focus-map transitions: surviving nodes glide between center/child positions, newly mounted nodes fade/scale in, edges fade in, and the mobile stack has a subtle enter animation. All respect `prefers-reduced-motion`.
+- Files: `apps/web/src/components/mindMapLayout.ts`, `FocusMapView.tsx`, `FitViewOnChange.tsx`, `MindMapNode.tsx`, `MobileFocusStack.tsx`, `WholeMapView.tsx`, `MapToolbar.tsx`, `apps/web/src/index.css`, and related tests.
+- Tests: 57 frontend tests pass (`npm test`); `npm run build` passes.
+
 ## Locked decisions
 
 | Decision | Value |

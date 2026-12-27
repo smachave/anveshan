@@ -38,6 +38,8 @@ export default function FitViewOnChange({
           padding,
           maxZoom,
           duration: prefersReducedMotion() ? 0 : 450,
+          ease: (t) => 1 - Math.pow(1 - t, 3),
+          interpolate: 'smooth',
         })
       } catch {
         // fitView is best-effort in environments without layout dimensions.

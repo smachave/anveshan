@@ -52,6 +52,12 @@ export function getBreadcrumb(
   return path.reverse()
 }
 
+export function getFocusFitKey(focusView: FocusView): string {
+  return `${focusView.focus.id}:${focusView.children
+    .map((child) => child.id)
+    .join(',')}`
+}
+
 export function getFocusView(
   nodes: NodeRecord[],
   focusedNodeId: string | null,

@@ -16,6 +16,7 @@ import {
   FOCUS_CENTER_WIDTH,
   FOCUS_CHILD_HEIGHT,
   FOCUS_CHILD_WIDTH,
+  getFocusFitKey,
   getLeafStatus,
   getRadialPositions,
   type FocusView,
@@ -130,9 +131,7 @@ export default function FocusMapView({
     })
   }, [focusView, expandingNodeId, newNodeSet])
 
-  const fitKey = `${focusView.focus.id}:${focusView.children
-    .map((child) => child.id)
-    .join(',')}`
+  const fitKey = getFocusFitKey(focusView)
 
   const leafStatus = getLeafStatus(
     focusView.focus,
@@ -142,7 +141,7 @@ export default function FocusMapView({
 
   return (
     <ReactFlowProvider>
-      <div className="relative h-[420px] w-full sm:h-[560px]">
+      <div className="focus-map-view relative h-[420px] w-full sm:h-[560px]">
         <ReactFlow
           nodes={flowNodes}
           edges={flowEdges}
