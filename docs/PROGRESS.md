@@ -41,7 +41,7 @@
 | Expand failure visibility | Snapshot includes `last_job`; failed `expand_node` jobs add a workspace notice and show error/retry in the guide panel |
 | Expand source dedupe | Per node by `(kind, url/title, quote)`; per-child `source_refs` matched when reliable, otherwise all turn citations |
 | Expand idempotency | Check `job.result` and children with `created_by_job_id == job.id` before inserting |
-| Markdown rendering | Lightweight `MarkdownText` component (no new dependency) |
+| Markdown rendering | Lightweight `MarkdownText` component + KaTeX for LaTeX math (inline `$...$`/`\(...\)`, display `$$...$$`/`\[...\]`) |
 | Tutor session seeding | `seed_summary` stored on the new session; prepended only on the first turn (no assistant message after `session.created_at`) |
 | Tutor citations | Collect `data-citations`; resolve reused `cite_id`s from prior assistant messages in the workspace; strip `[cite:<id>]` markers |
 | Add document existing KB | Upload to the same KB; no agent redeploy or tutor session restart |
@@ -267,6 +267,17 @@
 - Known issues: none from this change.
 - Files changed: `README.md`, `AGENTS.md`, `docs/architecture.md` (new), `docs/deploy.md` (new), `docs/operations.md` (new), `docs/PROGRESS.md` (moved from `docs/plan/PROGRESS.md`), `docs/plan/**` (deleted).
 - Next: commit the docs cleanup.
+
+### 2026-12-29 — LaTeX rendering and branch-pane scroll reset
+
+- Added KaTeX rendering (`katex` dependency + `katex/dist/katex.min.css` in `main.tsx`) for all model-generated text. New `components/latex.ts` tokenizes inline code/math and renders LaTeX with `throwOnError: false`; `MarkdownText` now handles display-math blocks (`$$...$$`, `\[...\]`) and inline math (`$...$`, `\(...\)`) while protecting code spans, escaped dollars, and currency amounts. Exported `InlineText` and applied it to node titles/hooks, branch summary/key points, suggested questions, recap recall questions, panel/sheet headers, chat context chip, and map parent chip.
+- Kept the Guide tab (Branch/Guide tabs unchanged) after clarifying that “Ask about this branch” expands the map via the builder job while “Ask the guide” is the streaming tutor chat.
+- Branch pane scroll reset: `BranchContent` resets its scroll container to the top on selected-node or workspace change; `MobileFocusStack` resets on focus change.
+- Decisions: keep the lightweight custom Markdown renderer and add KaTeX directly rather than replacing it with `react-markdown`; support `$...$`, `\(...\)`, `$$...$$`, and `\[...\]`; malformed/unclosed math falls back safely (KaTeX error or plain text).
+- Tests: frontend 81 tests pass (`npm test`), including new `MarkdownText.test.tsx` LaTeX cases, NodeCard math rendering, branch-pane scroll reset, and mobile-stack scroll reset; `npm run build` passes.
+- Known issues: input placeholders and raw `title`/`aria-label` attributes still show raw LaTeX; TTS (`buildDigestSpeech` / backend `strip_markdown`) does not strip LaTeX. KaTeX fonts add to the web bundle.
+- Files changed: `apps/web/package.json`, `apps/web/package-lock.json`, `apps/web/src/main.tsx`, `apps/web/src/components/latex.ts` (new), `apps/web/src/components/MarkdownText.tsx`, `apps/web/src/components/MarkdownText.test.tsx` (new), `apps/web/src/components/BranchDigest.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/ChatPanel.tsx`, `apps/web/src/components/NodeCard.tsx`, `apps/web/src/components/NodeCard.test.tsx`, `apps/web/src/components/MobileFocusStack.tsx`, `apps/web/src/components/MapToolbar.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
+- Next: commit the changes.
 
 ## How to update this file
 

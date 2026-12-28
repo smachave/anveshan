@@ -514,6 +514,60 @@ describe('WorkspacePage', () => {
     expect(panel).toHaveTextContent('Photosynthesis - NCBI')
   })
 
+  it('scrolls the branch pane to the top when switching branches', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+    })
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      hook: 'Capturing sunlight in the thylakoid.',
+      explanation: 'A long explanation.',
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root', {
+      hook: 'Turning carbon dioxide into sugar.',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, sibling] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const scroll = screen.getByTestId('branch-content-scroll')
+    scroll.scrollTop = 240
+
+    fireEvent.click(screen.getByTestId('mindmap-node-node-2'))
+    expect(scroll.scrollTop).toBe(0)
+
+    scroll.scrollTop = 180
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+    expect(scroll.scrollTop).toBe(0)
+  })
+
+  it('renders LaTeX in node cards and branch content', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+    })
+    const branch = makeNode('node-1', 'Energy $E=mc^2$', 1, 'node-root', {
+      hook: 'Mass-energy equivalence.',
+      summary: 'The relation $E=mc^2$ links mass and energy.',
+      explanation: 'Einstein wrote $$E=mc^2$$ in 1905.',
+      key_points: ['$c$ is the speed of light'],
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch] }),
+    )
+    renderPage()
+
+    const node = await screen.findByTestId('mindmap-node-node-1')
+    expect(node.querySelector('.katex')).not.toBeNull()
+
+    fireEvent.click(node)
+    const panel = screen.getByTestId('guide-panel')
+    expect(panel.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(4)
+    expect(panel).not.toHaveTextContent('$E=mc^2$')
+  })
+
   it('shows explanation, key points, sources, and suggested questions for an explored branch', async () => {
     const root = makeNode('node-root', 'Photosynthesis', 0, null, {
       hook: 'How plants turn sunlight into food.',
@@ -1421,6 +1475,47 @@ describe('WorkspacePage', () => {
 
     fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
     expect(screen.getByTestId('branch-sheet')).toHaveTextContent('Light Reactions')
+
+    Object.defineProperty(window, 'matchMedia', {
+      value: originalMatchMedia,
+      configurable: true,
+    })
+  })
+
+  it('scrolls the mobile focus stack to the top when focus changes', async () => {
+    const originalMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+      configurable: true,
+    })
+    const root = makeNode('node-root', 'Photosynthesis', 0, null, {
+      hook: 'How plants turn sunlight into food.',
+    })
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      hook: 'Capturing sunlight in the thylakoid.',
+    })
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1', {
+      hook: 'The first photosystem.',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, child] }),
+    )
+    renderPage()
+
+    const stack = await screen.findByTestId('mindmap-mobile-stack')
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+    stack.scrollTop = 200
+    fireEvent.click(screen.getByTestId('branch-focus-button'))
+    await waitFor(() => expect(stack.scrollTop).toBe(0))
 
     Object.defineProperty(window, 'matchMedia', {
       value: originalMatchMedia,

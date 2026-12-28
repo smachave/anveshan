@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
 import type {
   NodeRecord,
@@ -7,7 +13,7 @@ import type {
   Workspace,
 } from '../types'
 import BranchDigest from './BranchDigest'
-import MarkdownText from './MarkdownText'
+import MarkdownText, { InlineText } from './MarkdownText'
 import SpeakerButton from './SpeakerButton'
 
 export interface QuestionPrefill {
@@ -71,7 +77,9 @@ export function RecapDisclosure({
             </summary>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-stone-700">
               {recap.recall_questions.map((question, index) => (
-                <li key={`${index}-${question}`}>{question}</li>
+                <li key={`${index}-${question}`}>
+                  <InlineText text={question} />
+                </li>
               ))}
             </ol>
           </details>
@@ -107,7 +115,7 @@ export function SuggestedQuestions({
               onClick={() => onPick?.(question)}
               className="rounded-full border border-stone-200 bg-white px-3 py-1 text-left text-xs text-stone-700 transition hover:border-moss/50 hover:bg-leaf/40 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {question}
+              <InlineText text={question} />
             </button>
           </li>
         ))}
@@ -133,11 +141,18 @@ export default function BranchContent({
 }: BranchContentProps) {
   const [question, setQuestion] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const rootNode = nodes.find((node) => node.depth === 0) ?? null
 
   useEffect(() => {
     setQuestion('')
   }, [selectedNode?.id])
+
+  useLayoutEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0
+    }
+  }, [selectedNode?.id, workspace.id])
 
   useEffect(() => {
     if (
@@ -185,7 +200,11 @@ export default function BranchContent({
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+      <div
+        ref={scrollRef}
+        data-testid="branch-content-scroll"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4"
+      >
         {selectedNode ? (
           <div className="space-y-4">
             {isMaxDepth && (

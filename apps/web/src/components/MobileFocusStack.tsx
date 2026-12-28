@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import type { SourceRecord } from '../types'
 import NodeCard from './NodeCard'
 import { getLeafStatus, type FocusView } from './mindMapLayout'
@@ -35,6 +35,7 @@ export default function MobileFocusStack({
   }, [sources])
 
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const { focus, children } = focusView
   const leafStatus = getLeafStatus(
     focus,
@@ -42,8 +43,15 @@ export default function MobileFocusStack({
     focus.id === expandingNodeId,
   )
 
+  useLayoutEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0
+    }
+  }, [focus.id])
+
   return (
     <div
+      ref={scrollRef}
       className="h-full space-y-3 overflow-y-auto overscroll-contain bg-stone-50 p-3"
       data-testid="mindmap-mobile-stack"
     >

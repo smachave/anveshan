@@ -1,4 +1,5 @@
 import type { NodeRecord } from '../types'
+import { InlineText } from './MarkdownText'
 
 export type NodeCardVariant = 'center' | 'child' | 'overview'
 
@@ -124,7 +125,7 @@ export default function NodeCard({
               : 'line-clamp-4 text-[13px]'
         }`}
       >
-        {node.title}
+        <InlineText text={node.title} />
       </h3>
 
       {!isOverview && node.hook && (
@@ -136,7 +137,7 @@ export default function NodeCard({
               : 'line-clamp-4 text-[11px]'
           }`}
         >
-          {node.hook}
+          <InlineText text={node.hook} />
         </p>
       )}
 

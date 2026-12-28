@@ -1,6 +1,6 @@
 import type { NodeRecord, SourceRecord } from '../types'
 import BranchSources from './BranchSources'
-import MarkdownText from './MarkdownText'
+import MarkdownText, { InlineText } from './MarkdownText'
 import { getDigestSummary } from './branchDigestHelpers'
 
 interface BranchDigestProps {
@@ -29,7 +29,7 @@ export default function BranchDigest({
             In short
           </h3>
           <p className="mt-1.5 text-sm leading-relaxed text-stone-700">
-            {summary}
+            <InlineText text={summary} />
           </p>
         </section>
       )}
@@ -37,7 +37,9 @@ export default function BranchDigest({
       {node.key_points.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm text-stone-700">
           {node.key_points.map((point) => (
-            <li key={point}>{point}</li>
+            <li key={point}>
+              <InlineText text={point} />
+            </li>
           ))}
         </ul>
       )}

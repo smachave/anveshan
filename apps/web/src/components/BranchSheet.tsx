@@ -1,6 +1,7 @@
 import type { MessageRecord } from '../types'
 import BranchContent, { type BranchContentProps } from './BranchContent'
 import ChatPanel from './ChatPanel'
+import { InlineText } from './MarkdownText'
 import SpeakerButton from './SpeakerButton'
 import { buildDigestSpeech } from './branchDigestHelpers'
 import type { MapViewMode } from './MapToolbar'
@@ -169,7 +170,11 @@ export default function BranchSheet({
               : 'Workspace overview'}
           </p>
           <h2 className="min-w-0 truncate text-sm font-semibold text-ink">
-            {selectedNode ? selectedNode.title : workspace.title}
+            {selectedNode ? (
+              <InlineText text={selectedNode.title} />
+            ) : (
+              workspace.title
+            )}
           </h2>
           {selectedNode && explored && (
             <span className="shrink-0 rounded-full bg-leaf px-2 py-0.5 text-[10px] font-semibold text-moss">

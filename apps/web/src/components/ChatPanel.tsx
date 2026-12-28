@@ -6,7 +6,7 @@ import type {
   NodeRecord,
   Workspace,
 } from '../types'
-import MarkdownText from './MarkdownText'
+import MarkdownText, { InlineText } from './MarkdownText'
 import SpeakerButton from './SpeakerButton'
 import { useVoiceRecorder } from './useVoiceRecorder'
 
@@ -207,7 +207,10 @@ export default function ChatPanel({
           data-testid="chat-context-chip"
         >
           <span className="min-w-0 truncate">
-            Asking about: <strong>{selectedNode.title}</strong>
+            Asking about:{' '}
+            <strong>
+              <InlineText text={selectedNode.title} />
+            </strong>
           </span>
           <button
             type="button"

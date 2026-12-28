@@ -4,6 +4,7 @@ import BranchContent, {
   type QuestionPrefill,
 } from './BranchContent'
 import ChatPanel from './ChatPanel'
+import { InlineText } from './MarkdownText'
 import SpeakerButton from './SpeakerButton'
 import { buildDigestSpeech } from './branchDigestHelpers'
 import type { MapViewMode } from './MapToolbar'
@@ -113,7 +114,11 @@ export default function BranchPanel({
                 : 'Workspace overview'}
             </p>
             <h2 className="mt-1 line-clamp-2 text-lg font-semibold text-ink">
-              {selectedNode ? selectedNode.title : workspace.title}
+              {selectedNode ? (
+                <InlineText text={selectedNode.title} />
+              ) : (
+                workspace.title
+              )}
             </h2>
           </div>
           {selectedNode && (

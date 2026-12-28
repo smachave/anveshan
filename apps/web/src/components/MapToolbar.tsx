@@ -1,3 +1,4 @@
+import { InlineText } from './MarkdownText'
 import type { FocusView } from './mindMapLayout'
 
 export type MapViewMode = 'focus' | 'whole'
@@ -48,7 +49,7 @@ export default function MapToolbar({
           >
             <span aria-hidden="true">←</span>
             <span className="max-w-[160px] truncate">
-              Parent: {parent.title}
+              Parent: <InlineText text={parent.title} />
             </span>
           </button>
         ) : null}

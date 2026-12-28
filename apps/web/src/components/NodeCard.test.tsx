@@ -49,4 +49,17 @@ describe('NodeCard', () => {
       'line-clamp-2',
     )
   })
+
+  it('renders LaTeX in titles and hooks', () => {
+    const mathNode = {
+      ...node,
+      title: 'Energy $E=mc^2$',
+      hook: 'Uses \\(c\\) for the speed of light.',
+    }
+    const { container } = render(
+      <NodeCard node={mathNode} sourceCount={1} variant="child" />,
+    )
+
+    expect(container.querySelectorAll('.katex')).toHaveLength(2)
+  })
 })
