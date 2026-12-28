@@ -141,7 +141,9 @@ export default function WholeMapView({
           edgesFocusable={false}
           elementsSelectable={false}
           onlyRenderVisibleElements
-          panOnScroll
+          zoomOnScroll
+          panOnDrag
+          panOnScroll={false}
           // React Flow v13 disables node pointer events unless a node handler
           // is present; NodeCard handles the actual click and stops propagation.
           onNodeClick={() => {}}

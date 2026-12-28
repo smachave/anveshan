@@ -279,6 +279,16 @@
 - Files changed: `apps/web/package.json`, `apps/web/package-lock.json`, `apps/web/src/main.tsx`, `apps/web/src/components/latex.ts` (new), `apps/web/src/components/MarkdownText.tsx`, `apps/web/src/components/MarkdownText.test.tsx` (new), `apps/web/src/components/BranchDigest.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/ChatPanel.tsx`, `apps/web/src/components/NodeCard.tsx`, `apps/web/src/components/NodeCard.test.tsx`, `apps/web/src/components/MobileFocusStack.tsx`, `apps/web/src/components/MapToolbar.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
 - Next: commit the changes.
 
+### 2026-12-29 — Pointer-anchored wheel zoom on the mind map
+
+- Switched both desktop map views from scroll-to-pan to pointer-anchored wheel zoom: removed `panOnScroll` and explicitly enabled `zoomOnScroll` and `panOnDrag` with `panOnScroll={false}`. Click-drag pans; wheel/trackpad scroll zooms around the pointer.
+- Kept existing min/max zoom, fit-on-change, controls, minimap, and node click behavior; mobile `MobileFocusStack` is unchanged.
+- Decisions: use React Flow's built-in pointer-anchored zoom rather than custom viewport math; no recentering toward the screen center.
+- Tests: frontend 81 tests pass (`npm test`); `npm run build` passes.
+- Known issues: none from this change.
+- Files changed: `apps/web/src/components/FocusMapView.tsx`, `apps/web/src/components/WholeMapView.tsx`, `docs/PROGRESS.md`.
+- Next: commit the changes.
+
 ## How to update this file
 
 At the end of each session, add:
