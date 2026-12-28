@@ -216,9 +216,53 @@ class SarvamService:
             url = parsed.get("url")
         if not isinstance(url, str) or not url:
             raise SarvamServiceError("Parsed markdown response contained no URL")
-        response = httpx.get(url, follow_redirects=True, timeout=60.0)
+        return self.fetch_text_url(url, timeout=60.0)
+
+    def fetch_text_url(self, url: str, *, timeout: float = 30.0) -> str:
+        """Fetch text from a signed URL (parsed chunk or render URL)."""
+        response = httpx.get(url, follow_redirects=True, timeout=timeout)
         response.raise_for_status()
         return response.text
+
+    def get_citation(self, doc_id: str, *, anchor: str | None = None) -> Any:
+        kwargs: dict[str, Any] = {"timeout": 30.0}
+        if anchor:
+            kwargs["anchor"] = anchor
+        return self.client.knowledge_bases.citations.get(doc_id, **kwargs)
+
+    def resolve_citation(
+        self,
+        *,
+        collection_id: str,
+        path: str,
+        anchor: str | None = None,
+    ) -> Any:
+        kwargs: dict[str, Any] = {
+            "collection_id": collection_id,
+            "path": path,
+            "timeout": 30.0,
+        }
+        if anchor:
+            kwargs["anchor"] = anchor
+        return self.client.knowledge_bases.citations.resolve(**kwargs)
+
+    def search_knowledge_base(
+        self,
+        *,
+        query: str,
+        collection_ids: list[str],
+        file_id: str | None = None,
+        size: int = 5,
+    ) -> Any:
+        kwargs: dict[str, Any] = {
+            "query": query,
+            "collection_ids": collection_ids,
+            "size": size,
+            "timeout": 30.0,
+        }
+        if file_id:
+            kwargs["file_id"] = file_id
+        return self.client.knowledge_bases.search(**kwargs)
 
     # --- Agents ----------------------------------------------------------
 

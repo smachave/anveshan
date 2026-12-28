@@ -102,6 +102,19 @@ class FakeSarvamService:
         self.fail_transcribe: Exception | None = None
         self.speak_audio: bytes = b"RIFFfake-wav"
         self.fail_speak: Exception | None = None
+        self.citation_get_result: Any = None
+        self.fail_citation_get: Exception | None = None
+        self.citation_resolve_result: Any = SimpleNamespace(
+            parsed_url="https://signed.example/chunk.md",
+            parsed_content_type="text/markdown",
+            render_url="https://render.example/chunk",
+            okf_path="notes.txt/content.md",
+        )
+        self.fail_citation_resolve: Exception | None = None
+        self.search_results: Any = SimpleNamespace(data=[])
+        self.fail_search: Exception | None = None
+        self.parsed_text: str = "Verbatim excerpt from the document."
+        self.fail_fetch_text: Exception | None = None
 
     def create_knowledge_base(self, name: str, description: str | None = None) -> str:
         self.calls.append(("create_knowledge_base", {"name": name, "description": description}))
@@ -152,6 +165,62 @@ class FakeSarvamService:
         if self.fail_parsed_markdown is not None:
             raise self.fail_parsed_markdown
         return self.parsed_markdown
+
+    def fetch_text_url(self, url: str, *, timeout: float = 30.0) -> str:
+        self.calls.append(("fetch_text_url", {"url": url, "timeout": timeout}))
+        if self.fail_fetch_text is not None:
+            raise self.fail_fetch_text
+        return self.parsed_text
+
+    def get_citation(self, doc_id: str, *, anchor: str | None = None) -> Any:
+        self.calls.append(("get_citation", {"doc_id": doc_id, "anchor": anchor}))
+        if self.fail_citation_get is not None:
+            raise self.fail_citation_get
+        return self.citation_get_result
+
+    def resolve_citation(
+        self,
+        *,
+        collection_id: str,
+        path: str,
+        anchor: str | None = None,
+    ) -> Any:
+        self.calls.append(
+            (
+                "resolve_citation",
+                {
+                    "collection_id": collection_id,
+                    "path": path,
+                    "anchor": anchor,
+                },
+            )
+        )
+        if self.fail_citation_resolve is not None:
+            raise self.fail_citation_resolve
+        return self.citation_resolve_result
+
+    def search_knowledge_base(
+        self,
+        *,
+        query: str,
+        collection_ids: list[str],
+        file_id: str | None = None,
+        size: int = 5,
+    ) -> Any:
+        self.calls.append(
+            (
+                "search_knowledge_base",
+                {
+                    "query": query,
+                    "collection_ids": collection_ids,
+                    "file_id": file_id,
+                    "size": size,
+                },
+            )
+        )
+        if self.fail_search is not None:
+            raise self.fail_search
+        return self.search_results
 
     def apply_agent(self, spec: Any, *, publish_bindings: bool = False) -> Any:
         self.calls.append(

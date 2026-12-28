@@ -111,6 +111,18 @@ class MessageRead(BaseModel):
     created_at: datetime
 
 
+class CitationResolutionRead(BaseModel):
+    cite_id: str
+    kind: str
+    title: str
+    location: str | None = None
+    excerpt: str | None = None
+    excerpt_format: str | None = None
+    source_url: str | None = None
+    render_url: str | None = None
+    available: bool = True
+
+
 class RecapRead(BaseModel):
     message_id: uuid.UUID
     content: str

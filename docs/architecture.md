@@ -279,8 +279,9 @@ Adding a file to an already-attached KB does not change either agent's live vers
 - Structured KB turns may put `kb-tree` citations in `data-output.data.citations`: `{cite_id, type: "kb-tree", collectionId, path, anchor, page, label}`.
 - Web citations: `{cite_id, type: "web", url, title, snippet, publishedDate?, image?, favicon?}`.
 - `turns.get().output_citations` is not populated for non-structured tutor/web/hybrid turns; collect citations from `data-citations` events and `data-output.data.citations` (and message parts).
-- Tutor text includes `[cite:<id>]` markers; strip them from displayed text. Later tutor turns may reuse a `cite_id` without re-emitting `data-citations`; resolve reused IDs from prior assistant messages in the workspace.
+- Tutor text includes `[cite:<id>]` markers; markers are preserved in stored assistant content and rendered as inline superscripts. Only referenced, resolved citations are returned (in first-appearance order, deduped by `cite_id`); there is no fallback to all turn citations, and unknown markers are removed from stored content. Later tutor turns may reuse a `cite_id` without re-emitting `data-citations`; resolve reused IDs from prior assistant messages in the workspace.
 - Document-mode structured citations arrive as `kb-tree` with generic label `content.md`; normalization maps them to the uploaded document filename.
+- Normalized citations keep `file_id`, `doc_id`, `collection_id`, `anchor`, `page`, and `path` for on-demand excerpt resolution. `GET /api/workspaces/{id}/messages/{message_id}/citations/{cite_id}` returns web snippets directly; for document citations it tries `citations.get(docId)` → KB search (matched by file/page/anchor) → `citations.resolve(collection_id, path, anchor)` → parsed URL fetch → matched search hit content, and returns a structured unavailable response when nothing matches. `knowledge_bases.files.markdown` is not used.
 
 ### Structured output
 

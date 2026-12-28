@@ -29,6 +29,7 @@ interface ChatPanelProps {
   disabled?: boolean
   onRefresh?: () => void
   onClose?: () => void
+  open?: boolean
 }
 
 const STARTER_PROMPTS = [
@@ -107,6 +108,7 @@ export default function ChatPanel({
   disabled = false,
   onRefresh,
   onClose,
+  open = true,
 }: ChatPanelProps) {
   const [localMessages, setLocalMessages] = useState<MessageRecord[]>(messages)
   const [input, setInput] = useState('')
@@ -131,6 +133,12 @@ export default function ChatPanel({
   useEffect(() => {
     setLocalMessages(messages)
   }, [messages])
+
+  useEffect(() => {
+    if (!open) {
+      setCitationPopover(null)
+    }
+  }, [open])
 
   useEffect(() => {
     if (messagesRef.current) {

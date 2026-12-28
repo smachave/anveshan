@@ -21,6 +21,12 @@ class NormalizedCitation:
     location: str | None
     quote: str | None
     aliases: tuple[str, ...] = field(default_factory=tuple)
+    file_id: str | None = None
+    doc_id: str | None = None
+    collection_id: str | None = None
+    anchor: str | None = None
+    page: str | None = None
+    path: str | None = None
 
     def dedupe_key(self) -> tuple[str, str, str, str, str]:
         return (
@@ -41,6 +47,12 @@ class NormalizedCitation:
             "document_id": str(self.document_id) if self.document_id else None,
             "location": self.location,
             "quote": self.quote,
+            "file_id": self.file_id,
+            "doc_id": self.doc_id,
+            "collection_id": self.collection_id,
+            "anchor": self.anchor,
+            "page": self.page,
+            "path": self.path,
         }
 
 
@@ -51,6 +63,13 @@ def _clean_text(value: Any, *, max_length: int | None = None) -> str:
     if max_length is not None and len(text) > max_length:
         text = text[:max_length].rstrip()
     return text
+
+
+def _optional_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
 
 
 def validate_http_url(value: Any) -> str | None:
@@ -110,6 +129,10 @@ def dedupe_citations(citations: list[Any]) -> list[dict[str, Any]]:
                     "page",
                     "anchor",
                     "snippet",
+                    "fileId",
+                    "docId",
+                    "collectionId",
+                    "path",
                 )
             },
             sort_keys=True,
@@ -254,6 +277,14 @@ def normalize_citations(
                 quote=_clean_text(raw.get("quote") or raw.get("snippet"), max_length=4000)
                 or None,
                 aliases=_aliases(raw, url=None, title=title),
+                file_id=_optional_str(raw.get("fileId") or raw.get("file_id")),
+                doc_id=_optional_str(raw.get("docId") or raw.get("doc_id")),
+                collection_id=_optional_str(
+                    raw.get("collectionId") or raw.get("collection_id")
+                ),
+                anchor=_optional_str(raw.get("anchor")),
+                page=_optional_str(raw.get("page")),
+                path=_optional_str(raw.get("path")),
             )
 
         key = item.dedupe_key()

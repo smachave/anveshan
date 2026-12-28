@@ -659,6 +659,7 @@ export default function WorkspacePage() {
                 disabled={actionsDisabled}
                 onRefresh={() => setReloadKey((key) => key + 1)}
                 onClose={() => setChatOpen(false)}
+                open={chatOpen}
               />
             </aside>
           ) : (
@@ -678,6 +679,7 @@ export default function WorkspacePage() {
                 disabled={actionsDisabled}
                 onRefresh={() => setReloadKey((key) => key + 1)}
                 onClose={() => setChatOpen(false)}
+                open={chatOpen}
               />
             </div>
           ))}

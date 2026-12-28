@@ -1242,6 +1242,163 @@ describe('WorkspacePage', () => {
     ).toHaveAttribute('href', 'https://example.com/photosynthesis')
   })
 
+  it('resolves document citation excerpts on demand and caches them', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        messages: [
+          makeMessage(
+            'msg-assistant',
+            'assistant',
+            'Answer [cite:kb-1].',
+            {
+              citations: [
+                {
+                  cite_id: 'kb-1',
+                  kind: 'document',
+                  title: 'notes.txt',
+                  location: 'Page 1',
+                },
+              ],
+            },
+          ),
+        ],
+      }),
+    )
+    let resolveExcerpt:
+      | ((value: Awaited<ReturnType<typeof resolveCitation>>) => void)
+      | undefined
+    vi.mocked(resolveCitation).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveExcerpt = resolve
+        }),
+    )
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    await user.click(screen.getByTestId('citation-sup-kb-1'))
+    expect(await screen.findByText('Loading excerpt…')).toBeInTheDocument()
+    expect(resolveCitation).toHaveBeenCalledWith(
+      'ws-1',
+      'msg-assistant',
+      'kb-1',
+    )
+
+    await act(async () => {
+      resolveExcerpt?.({
+        cite_id: 'kb-1',
+        kind: 'document',
+        title: 'notes.txt',
+        location: 'Page 1',
+        excerpt: 'Verbatim excerpt from the document.',
+        excerpt_format: 'text',
+        source_url: null,
+        render_url: null,
+        available: true,
+      })
+    })
+    expect(
+      await screen.findByText('Verbatim excerpt from the document.'),
+    ).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByTestId('citation-sup-kb-1'))
+    expect(
+      await screen.findByText('Verbatim excerpt from the document.'),
+    ).toBeInTheDocument()
+    expect(resolveCitation).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an unavailable state for document citation excerpts', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        messages: [
+          makeMessage(
+            'msg-assistant',
+            'assistant',
+            'Answer [cite:kb-1].',
+            {
+              citations: [
+                {
+                  cite_id: 'kb-1',
+                  kind: 'document',
+                  title: 'notes.txt',
+                  location: 'Page 1',
+                },
+              ],
+            },
+          ),
+        ],
+      }),
+    )
+    vi.mocked(resolveCitation).mockResolvedValue({
+      cite_id: 'kb-1',
+      kind: 'document',
+      title: 'notes.txt',
+      location: 'Page 1',
+      excerpt: null,
+      excerpt_format: null,
+      source_url: null,
+      render_url: null,
+      available: false,
+    })
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    await user.click(screen.getByTestId('citation-sup-kb-1'))
+    expect(
+      await screen.findByText('Excerpt unavailable for this source.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows an error and retry for document citation excerpts', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        messages: [
+          makeMessage(
+            'msg-assistant',
+            'assistant',
+            'Answer [cite:kb-1].',
+            {
+              citations: [
+                {
+                  cite_id: 'kb-1',
+                  kind: 'document',
+                  title: 'notes.txt',
+                  location: 'Page 1',
+                },
+              ],
+            },
+          ),
+        ],
+      }),
+    )
+    vi.mocked(resolveCitation)
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({
+        cite_id: 'kb-1',
+        kind: 'document',
+        title: 'notes.txt',
+        location: 'Page 1',
+        excerpt: 'Recovered excerpt.',
+        excerpt_format: 'text',
+        source_url: null,
+        render_url: null,
+        available: true,
+      })
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    await user.click(screen.getByTestId('citation-sup-kb-1'))
+    expect(await screen.findByText('Could not load excerpt')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Recovered excerpt.')).toBeInTheDocument()
+    expect(resolveCitation).toHaveBeenCalledTimes(2)
+  })
+
   it('shows a collapsed legacy sources disclosure for messages without markers', async () => {
     const user = userEvent.setup()
     vi.mocked(getWorkspace).mockResolvedValue(

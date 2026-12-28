@@ -89,7 +89,6 @@ function CitationItem({
   const sourceUrl = citation.url ?? cached?.source_url ?? null
   const excerpt = cached ? cached.excerpt : directExcerpt
   const excerptFormat = cached ? cached.excerpt_format : directExcerpt ? 'text' : null
-  const available = cached ? cached.available : Boolean(directExcerpt)
 
   return (
     <div
@@ -143,9 +142,7 @@ function CitationItem({
           data-testid="citation-unavailable"
           className="mt-2 text-xs text-stone-500"
         >
-          {available
-            ? 'Excerpt unavailable for this source.'
-            : 'Excerpt unavailable for this source.'}
+          Excerpt unavailable for this source.
         </p>
       )}
 
@@ -333,6 +330,7 @@ export function CitationSheet(props: CitationDetailsProps) {
       <div
         className="fixed inset-0 z-40 bg-stone-900/20"
         aria-hidden="true"
+        onClick={close}
       />
       <div
         ref={popoverRef}

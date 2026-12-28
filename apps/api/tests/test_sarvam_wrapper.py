@@ -55,11 +55,37 @@ class _FakeFiles:
         return SimpleNamespace(url=self.parsed_url)
 
 
+class _FakeCitations:
+    def __init__(self):
+        self.get_calls = []
+        self.resolve_calls = []
+
+    def get(self, doc_id, **kwargs):
+        self.get_calls.append((doc_id, kwargs))
+        return SimpleNamespace(
+            doc_id=doc_id,
+            parsed_url="https://signed.example/citation.md",
+            parsed_content_type="text/markdown",
+            render_url="https://render.example/1",
+        )
+
+    def resolve(self, **kwargs):
+        self.resolve_calls.append(kwargs)
+        return SimpleNamespace(
+            parsed_url="https://signed.example/chunk.md",
+            parsed_content_type="text/markdown",
+            render_url="https://render.example/chunk",
+            okf_path=kwargs["path"],
+        )
+
+
 class _FakeKB:
     def __init__(self):
         self.created = []
         self.deleted = []
         self.files = _FakeFiles()
+        self.citations = _FakeCitations()
+        self.search_calls = []
 
     def create(self, *, name, description=None):
         self.created.append((name, description))
@@ -67,6 +93,10 @@ class _FakeKB:
 
     def delete(self, kb_id):
         self.deleted.append(kb_id)
+
+    def search(self, **kwargs):
+        self.search_calls.append(kwargs)
+        return SimpleNamespace(data=[{"docId": "doc-1", "content": "hit"}])
 
 
 class _FakeAgents:
@@ -245,6 +275,64 @@ def test_sarvam_service_creates_builder_session_and_fetches_parsed_markdown(
     managed.knowledge_bases.files.parsed_url = None
     with pytest.raises(SarvamServiceError, match="no URL"):
         service.get_parsed_markdown("kb-fake", "file-fake")
+
+
+def test_sarvam_service_resolves_citations_and_searches_kb(monkeypatch):
+    managed = _FakeManagedClient()
+    service = SarvamService("test-key", managed_client=managed)
+
+    citation = service.get_citation("doc-1", anchor="p1")
+    assert citation.doc_id == "doc-1"
+    assert managed.knowledge_bases.citations.get_calls == [
+        ("doc-1", {"anchor": "p1", "timeout": 30.0})
+    ]
+
+    resolved = service.resolve_citation(
+        collection_id="kb-fake", path="notes.txt/content.md", anchor="p1"
+    )
+    assert resolved.okf_path == "notes.txt/content.md"
+    assert managed.knowledge_bases.citations.resolve_calls == [
+        {
+            "collection_id": "kb-fake",
+            "path": "notes.txt/content.md",
+            "anchor": "p1",
+            "timeout": 30.0,
+        }
+    ]
+
+    results = service.search_knowledge_base(
+        query="what is it",
+        collection_ids=["kb-fake"],
+        file_id="file-1",
+        size=5,
+    )
+    assert results.data[0]["content"] == "hit"
+    assert managed.knowledge_bases.search_calls == [
+        {
+            "query": "what is it",
+            "collection_ids": ["kb-fake"],
+            "file_id": "file-1",
+            "size": 5,
+            "timeout": 30.0,
+        }
+    ]
+
+    class _Response:
+        text = "Chunk text."
+
+        def raise_for_status(self):
+            return None
+
+    fetched = []
+
+    def fake_get(url, **kwargs):
+        fetched.append((url, kwargs))
+        return _Response()
+
+    monkeypatch.setattr("app.services.sarvam.httpx.get", fake_get)
+    assert service.fetch_text_url("https://signed.example/chunk.md") == "Chunk text."
+    assert fetched[0][0] == "https://signed.example/chunk.md"
+    assert fetched[0][1]["follow_redirects"] is True
 
 
 def test_run_structured_turn_collects_citations_from_events_and_turn():

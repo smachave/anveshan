@@ -38,12 +38,15 @@
 | Parsed outline shape | `documents.parsed_outline = {text, char_count, truncated}` |
 | Test DB | Isolated `anveshan_test` schema on Neon `dev`, created/dropped per pytest session |
 | Expand job retries | `max_attempts=2` (retry once); failures are non-fatal and leave the workspace `ready` |
-| Expand failure visibility | Snapshot includes `last_job`; failed `expand_node` jobs add a workspace notice and show error/retry in the guide panel |
+| Expand failure visibility | Snapshot includes `last_job`; failed `expand_node` jobs add a workspace notice and show error/retry in the branch panel |
 | Expand source dedupe | Per node by `(kind, url/title, quote)`; per-child `source_refs` matched when reliable, otherwise all turn citations |
 | Expand idempotency | Check `job.result` and children with `created_by_job_id == job.id` before inserting |
 | Markdown rendering | Lightweight `MarkdownText` component + KaTeX for LaTeX math (inline `$...$`/`\(...\)`, display `$$...$$`/`\[...\]`) |
 | Tutor session seeding | `seed_summary` stored on the new session; prepended only on the first turn (no assistant message after `session.created_at`) |
-| Tutor citations | Collect `data-citations`; resolve reused `cite_id`s from prior assistant messages in the workspace; strip `[cite:<id>]` markers |
+| Tutor citations | Collect `data-citations`; preserve `[cite:<id>]` markers in stored assistant content; return only referenced, resolved citations in first-appearance order (reused IDs resolve from prior assistant messages); remove unknown markers; no fallback to all turn citations |
+| Ask chat | Dedicated overlay drawer (desktop) / full-screen sheet (mobile) toggled by the top-bar Ask button; not persisted, stays mounted while closed; branch panel is branch-only; branch composer is “Expand with a question” |
+| Inline citations | Sparse superscripts numbered per assistant message and grouped when adjacent; popover (desktop) / bottom sheet (mobile) shows source metadata and verbatim excerpt; legacy messages without markers show a collapsed “Sources (N)” disclosure |
+| Citation excerpts | On-demand `GET /api/workspaces/{id}/messages/{message_id}/citations/{cite_id}`: web citations return stored snippet; document citations try `citations.get` → KB search → `citations.resolve` → matched search hit content; never fabricates a quote |
 | Add document existing KB | Upload to the same KB; no agent redeploy or tutor session restart |
 | Add document web-only | Create/attach KB, redeploy builder + tutor, mode → `hybrid`, restart tutor session + `session_restarted` notice |
 | Add document failure | Non-fatal; workspace stays `ready`, document marked `failed`, notice added |
@@ -55,7 +58,7 @@
 | Production storage | Vercel Blob private store via `vercel-blob` sync SDK; `BLOB_READ_WRITE_TOKEN` required in production; local filesystem in development |
 | Production upload limit | 4 MB document limit in production (Vercel Function 4.5 MB body limit); 20 MB in development; client uploads not implemented |
 | Vercel deployment | Project `anveshan` (team `saurabh-20a5`), production URL https://anveshan-livid.vercel.app, API + daemon in `sin1`, Services + Daemons beta worked (no fallback) |
-| Mobile layout | Map / Guide / Chat tabs below `lg`; outline list fallback for React Flow |
+| Mobile layout | Mobile focus stack + bottom branch sheet + full-screen Ask chat sheet below `lg`; outline list fallback for React Flow |
 | Fonts | Noto Sans + script-specific Noto fonts via Google Fonts |
 | Demo seed | `apps/api/scripts/seed_demo.py`, idempotent via gitignored `.demo_session.json`, `--force` recreates |
 | Python tooling | `uv` in `apps/api`: `uv.lock` + `.python-version` (3.12), dev deps in `[dependency-groups] dev`, `uv sync` / `uv run` everywhere |
@@ -298,6 +301,17 @@
 - Known issues: none from this change.
 - Files changed: `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/BranchDigest.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
 - Next: commit the changes.
+
+### 2026-12-29 — Ask chat and inline citations
+
+- Backend: replaced `CiteMarkerStripper` with streaming-safe `CiteMarkerPassThrough` (holds partial `[cite:` prefixes, drops incomplete markers at flush); assistant content now stores `[cite:<id>]` markers; citation selection returns only referenced, resolved citations in first-appearance order (reused IDs resolve from prior assistant messages) with no fallback to all turn citations; unknown markers are removed from stored content. `build_tutor_prompt` now includes the current map outline (titles, hierarchy, hooks/summaries, explored markers), ready document filenames, and tighter citation instructions (cite only source-dependent claims, 1–3 per answer, no Sources list). Renamed `SESSION_RESTARTED_MESSAGE` and depth-limit copy away from “guide”.
+- Frontend: removed Branch/Guide tabs; branch panel/sheet are branch-only with `branch-panel` test ID; added top-bar Ask button and overlay chat drawer (400px desktop) / full-screen mobile sheet that stays mounted while closed; chat header (“Ask about this map”, “Answers from your sources”, Documents/Web/Documents + Web scope), starter prompts, pinned composer, auto-scroll, and selected-node context chip that survives node selection. Branch composer renamed to “Expand with a question” / “Expand”. Added inline superscript citations (numbered per message, adjacent markers grouped, markers ignored inside code/math, unknown markers dropped, streaming markers render non-clickable until resolved), citation popover/sheet with Escape/click-outside/focus return, legacy collapsed “Sources (N)” disclosure, and marker-stripped speaker text.
+- Slice 2: extended normalized citations with `file_id`, `doc_id`, `collection_id`, `anchor`, `page`, and `path`; added `SarvamService.get_citation`, `resolve_citation`, `search_knowledge_base`, and `fetch_text_url`; added `GET /api/workspaces/{workspace_id}/messages/{message_id}/citations/{cite_id}` backed by `app/services/citation_resolution.py` (web snippet passthrough; document `citations.get` → KB search matched by file/page/anchor → `citations.resolve` → parsed URL fetch → matched hit content fallback → structured unavailable). Frontend resolves document excerpts on demand with loading/error/retry/unavailable states and per-session cache keyed by message/cite ID.
+- Decisions: markers are part of stored message content; only referenced citations are persisted; Ask chat open state is not persisted and ChatPanel remains mounted while closed so streaming continues; citation excerpts are resolved lazily and cached client-side; CSV excerpts render as monospace preformatted text; legacy messages without markers keep a collapsed sources disclosure.
+- Tests: backend `uv run pytest` passes (including new marker preservation, no-fallback, unknown-marker, map-outline, split-marker, citation resolution, fallback/mismatch, ownership, and wrapper tests); frontend 96 tests pass (`npm test`); `npm run build` passes.
+- Known issues: live Sarvam verification of `citations.resolve`/KB search was not run in this session (unit tests use fakes); `citations.get` may still return 502 and falls back to KB search; existing messages have no markers and show the legacy sources disclosure; the tutor model may still over-cite despite prompt tuning (only referenced markers are returned).
+- Files changed: `apps/api/app/services/tutor.py`, `apps/api/app/services/citations.py`, `apps/api/app/services/citation_resolution.py` (new), `apps/api/app/services/sarvam.py`, `apps/api/app/routers/workspaces.py`, `apps/api/app/schemas/workspace.py`, `apps/api/tests/fakes.py`, `apps/api/tests/test_tutor.py`, `apps/api/tests/test_citation_resolution.py` (new), `apps/api/tests/test_sarvam_wrapper.py`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/ChatPanel.tsx`, `apps/web/src/components/CitationPopover.tsx` (new), `apps/web/src/components/citations.ts` (new), `apps/web/src/components/MarkdownText.tsx`, `apps/web/src/components/MarkdownText.test.tsx`, `apps/web/src/components/latex.ts`, `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/components/WorkspaceTopBar.tsx`, `apps/web/src/components/mindMapLayout.ts`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `README.md`, `docs/architecture.md`, `docs/PROGRESS.md`.
+- Next: verify citation excerpt resolution against the live dev KB and tune tutor citation behavior with live answers.
 
 ## How to update this file
 

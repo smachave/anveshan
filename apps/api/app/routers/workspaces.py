@@ -35,6 +35,7 @@ from app.models import (
 from app.schemas.workspace import (
     AddDocumentResponse,
     AskRequest,
+    CitationResolutionRead,
     DocumentRead,
     ExpandRequest,
     JobEnqueuedResponse,
@@ -50,6 +51,7 @@ from app.schemas.workspace import (
     WorkspaceSnapshot,
     WorkspaceUpdate,
 )
+from app.services.citation_resolution import resolve_citation_excerpt
 from app.services.documents import validate_document_upload
 from app.services.jobs import enqueue_job
 from app.services.recap import get_latest_recap, recap_read_from_message
@@ -796,3 +798,50 @@ def ask_workspace(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get(
+    "/{workspace_id}/messages/{message_id}/citations/{cite_id}",
+    response_model=CitationResolutionRead,
+)
+def resolve_message_citation(
+    workspace_id: str,
+    message_id: str,
+    cite_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    sarvam: SarvamService = Depends(get_sarvam_service),
+) -> CitationResolutionRead:
+    workspace = get_owned_workspace(db, user, workspace_id)
+    try:
+        message_uuid = uuid.UUID(message_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Message not found in workspace",
+        ) from None
+    message = db.scalars(
+        select(Message).where(
+            Message.id == message_uuid,
+            Message.workspace_id == workspace.id,
+        )
+    ).first()
+    if message is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Message not found in workspace",
+        )
+    citation = next(
+        (
+            item
+            for item in (message.citations or [])
+            if isinstance(item, dict) and str(item.get("cite_id") or "") == cite_id
+        ),
+        None,
+    )
+    if citation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Citation not found on message",
+        )
+    return resolve_citation_excerpt(db, workspace, message, citation, sarvam)
