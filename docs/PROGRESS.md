@@ -2,108 +2,12 @@
 
 ## Current status
 
-- **Phase:** Phase 5 — Polish, Recap, and Vercel Deployment (complete)
+- **Status:** MVP complete (Phases 0–5), plus post-MVP work: viewport-first workspace redesign, node summaries, CI/CD pipeline, uv migration, upload staging, and the data wipe script.
 - **Production URL:** https://anveshan-livid.vercel.app
 - **Vercel project:** `anveshan` (team `saurabh-20a5`, Hobby plan)
 - **Worker daemon:** `worker`, 1 instance in `sin1`, status `ready`
 - **Demo workspace:** https://anveshan-livid.vercel.app/workspaces/2a79ef7b-46b8-4679-b791-6bcff2ae4421 (12 nodes, 61 sources; cookie jar in gitignored `apps/api/scripts/.demo_session.json`)
-- **Next step:** MVP complete. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
-
-## Completed
-
-- Product concept and architecture agreed.
-- Locked stack: React + Vite + TypeScript, FastAPI + SQLAlchemy + Alembic, Neon Postgres, Vercel deployment.
-- Locked auth: anonymous signed cookie for the demo.
-- Locked languages: 11-language set for content/voice; English UI.
-- Locked agents: per-workspace `builder` + `tutor`, both attached to the workspace KB.
-- Plan written in `docs/plan/`.
-- Phase 0 spike script implemented at `apps/api/scripts/spike_sarvam.py` (KB/agent provisioning, critical KB file-add test, `MapPatch` structured output, web/hybrid builders, tutor streaming, STT/TTS, cleanup).
-- Offline validation passed: `python apps/api/scripts/spike_sarvam.py --dry-run`; `MapPatch` schema is 2,186 bytes and agent settings match the plan.
-- Phase 0 live run completed (~119s); all created sessions, agents, and the KB were deleted (`all_deleted: true`).
-- Critical KB file-add test **PASS**: same tutor session saw document B after it became `ready` (~2.7s); no agent version change; no session reset; fallback not needed.
-- `sarvam-105b` `MapPatch` structured output was unreliable (nullable fields returned as string `"null"`; expand failed with a schema validation error/retry loop hitting `max_tokens_per_turn`). Fallback `deepseekv4.1-flash-1017` passed initial and expand; builder model changed to `deepseekv4.1-flash-1017`.
-- Citations recorded: `data-citations` stream events (KB `type: "kb"`, web `type: "web"`), `data-output.data.citations` for some structured KB turns; `turns.get().output_citations` is null for non-structured tutor/web/hybrid turns.
-- STT `saaras:v4` accepted WAV and browser WebM/Opus directly; TTS `bulbul:v4-flash` worked for English/Hindi and all 11 default speakers.
-- `docs/plan/phase-0-findings.md` updated with live results, payload shapes, timings, decisions, and Phase 1 handoff notes.
-- `docs/plan/00-overview.md` updated with builder model, default TTS speakers, KB file-add behavior, and Sarvam integration notes.
-- `.gitignore` added for `.env`, spike state/results, and generated artifacts.
-
-### Phase 1 — Foundation
-
-- Repo scaffold: `apps/api` (FastAPI, SQLAlchemy 2.0, Alembic, worker, tests, Dockerfile, `pyproject.toml`) and `apps/web` (React + Vite + TypeScript + Tailwind + React Router), root `README.md`, `.gitignore`.
-- Neon `dev` branch created (`br-bold-feather-br39hilc`) from `main`; pooled/direct connection strings written to `apps/api/.env` (not committed).
-- All 10 tables implemented (`users`, `workspaces`, `documents`, `nodes`, `sources`, `messages`, `sarvam_sessions`, `jobs`, `workspace_events`, `map_events`) with partial unique indexes for one active tutor session and one active job per workspace.
-- Initial Alembic migration `e0118185aab6` generated and applied to the Neon `dev` branch; tables and indexes verified.
-- FastAPI foundation: Pydantic settings, sync SQLAlchemy engine/session using `psycopg` v3, `SessionMiddleware` anonymous cookie auth (`anveshan_session`, HttpOnly, SameSite=Lax, Secure in production), `GET /api/health`.
-- Auth scoping: `get_current_user` creates/loads a `users` row from the signed cookie; every workspace query filters by `user_id`; other users' workspaces return `404`.
-- Storage abstraction (`Storage` protocol + `LocalStorage`) with path-traversal protection.
-- Postgres-backed job queue and worker: `SELECT ... FOR UPDATE SKIP LOCKED` claiming, `running`/`done`/`failed` transitions, retry with exponential backoff, unrecoverable failure handling, SIGTERM graceful stop, 1s idle poll, `python -m app.worker` entrypoint with `--once`.
-- Sarvam wrapper `app/services/sarvam.py` for KB, agents, sessions/turns, STT/TTS; builder/tutor `AgentSpec` builders with plan settings and `MapPatch` output schema.
-- Idempotent `bootstrap_workspace` provisioning: KB + document upload for document/hybrid, builder/tutor agents with KB binding and web search for web/hybrid, active tutor session with `end_user_id`, statuses `queued → provisioning → provisioned`, error state on failure.
-- API endpoints: `POST/GET /api/workspaces`, `GET/PATCH/DELETE /api/workspaces/{id}` (snapshot includes workspace, documents, nodes, messages, active job, notices, active session); `documents`/`expand`/`ask` stubs return `501`.
-- Frontend: library page (empty state + workspace cards), new-workspace modal (Document/Web/Both tabs, file dropzone, concept input, 11-language picker, validation), workspace page (title, mode, language, status, provisioning progress, IDs, documents, notices, 1.5s polling).
-- Tests: 26 backend tests pass (auth scoping, job claiming/retries, storage, workspace validation for all modes, provisioning with mocked Sarvam for document/web/hybrid + idempotency + failures, Sarvam wrapper); 9 frontend tests pass; `npm run build` passes.
-- Live verification: API + worker + Vite UI ran against real Sarvam; document, web-only, and hybrid workspaces all reached `provisioned` with expected KB/agent/session IDs; a document workspace was created through the browser UI and reached `provisioned`; cookie isolation verified; all created Sarvam resources and DB rows cleaned up via `DELETE /api/workspaces/{id}`.
-
-### Phase 2 — Ingestion and Initial Map
-
-- `MapPatch` schema (`SourceRef`, `ChildBranch`, `RootInfo`, `MapPatch`) with `extra="forbid"` and length limits; SDK `output_schema(MapPatch)` validates it under the server's allowed-keyword/16 KB rules (test asserts < 16 KB).
-- `validate_initial_patch` enforces `action="initial"`, null `target_node_id`/`target_explanation`, present `root`, empty `key_points`, 3–6 children; normalizes whitespace, drops duplicate child titles (case-insensitive) and children matching the root title, and normalizes suggested questions/source refs.
-- Document outline: `SarvamService.get_parsed_markdown` calls `knowledge_bases.files.markdown(kb_id, file_id)` and fetches the signed URL; `build_outline` keeps headings + first sentence per section, capped at 10,000 chars; stored in `documents.parsed_outline` as `{text, char_count, truncated}`. Failures are logged and the job continues with the KB alone.
-- Initial map generation in `bootstrap_workspace`: sets `building_map`, creates a fresh builder session, builds the initial prompt (title, mode, target language, user prompt, document filenames/outlines, mode-specific source instructions, no explanations/grandchildren), calls `run_structured_turn`, validates, and persists atomically: root (`depth=0`, `origin=root`), 3–6 children (`depth=1`, origin based on mode/citations), verified sources on root and each branch, `map_events` (`initial_map`), assistant guide message, `graph_version=1`, status `ready`. Builder session is deleted best-effort after the turn.
-- `SarvamService.run_structured_turn` collects structured output from stream `data-output` and `turns.get().structured_output`, and citations from `data-citations` events, `data-output.data.citations`, and `turns.get().output_citations`; reports `output_errors`, `output_skipped`, `output_note`, and `data-turn-limit`.
-- Citation normalization: web if a valid http(s) URL is present (malformed URLs dropped), document otherwise; matches documents by `fileId`/`docId`/path/filename; document source title uses the matched uploaded filename (fixes generic `content.md` labels); location stores page/anchor; quote stores snippet. Sources are attached to root and each branch (MVP), `verified=true`.
-- Added `nodes.suggested_questions` JSONB column (Alembic migration `1e0e30688b33`, applied to Neon `dev`) so each node persists its suggested questions.
-- Snapshot now includes `sources` and `node_count`; `GET /api/workspaces` includes `node_count`; added `POST /api/workspaces/{id}/retry` (202, re-enqueues `bootstrap_workspace` for `error`/legacy `provisioned` workspaces; 409 if an active job exists; 400 otherwise).
-- Frontend: React Flow canvas (`@xyflow/react` + `dagre`) with custom root/branch `MindMapNode` (title, hook, source count, explored badge, disabled Explore button), left-to-right layout, `fitView`, `Controls`, `MiniMap`, `Background`; `WorkspaceHeader` (title, status, mode, language selector via PATCH, explored/total, disabled Add source/Recap); `GuidePanel` (workspace overview or selected node title/hook/suggested questions, explanation/key-points placeholder, sources); `WorkspacePage` polling every 1.5s while queued/provisioning/ingesting/building_map, loading messages (“Reading your document…”, “Building your starting map…”, “Researching the topic…”), error/retry, empty state, reload restore; `LibraryPage` cards show node count and last updated.
-- Tests: 48 backend tests pass (initial patch validation, outline, citation normalization, initial map persistence, failed/invalid/skipped builder leaves no partial nodes, retry then success, outline failure fallback, retry endpoint, structured turn citation collection, parsed markdown fetch); 12 frontend tests pass (canvas renders root/branches, selection updates guide panel, loading/polling, reload restore, error/retry, empty state); `npm run build` passes.
-- Live E2E (real Sarvam + Neon dev + worker): document, web-only, and hybrid all reached `ready`; document total 30.15s (builder 8.28s, 5 nodes, 4 branches, 25 sources), web total 22.07s (builder 11.99s, 7 nodes, 6 branches, 112 sources), hybrid total 38.01s (builder 20.68s, 6 nodes, 5 branches, 102 sources, both document and web sources/origins). All maps max depth 1 (no grandchildren), branches had title/hook/suggested questions, reload returned the same map, and cleanup returned 204 for all three workspaces.
-- Live citation/API findings: `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` for both TXT and PDF files (with and without `agent_id`), so `parsed_outline` stayed null and the builder used the KB alone; document-mode `data-output.data.citations` were `kb-tree` entries with label `content.md` and path `<filename>/content.md` (normalized to the uploaded filename); web citations arrived in `data-citations`; hybrid had both KB and web citations; `turns.get().output_citations` remained null for web/hybrid.
-
-### Phase 3 — Branch Expansion and Follow-ups
-
-- Backend: `POST /api/workspaces/{id}/expand` (`{node_id, question?}`) validates ownership/node/status, returns `202 {job_id}`, `404` for unknown nodes, `400` when not `ready`, and `409` with the active job ID when a job is running (also handles the enqueue race via `IntegrityError`). Enqueues `expand_node` with `max_attempts=2` (retry once).
-- `app/services/expansion.py`: `validate_expand_patch` enforces `action="expand"`, matching `target_node_id`, `root=null`, non-empty explanation, max 5 key points, max 5 children, drops empty/duplicate/parent/existing-child titles, forces children empty at depth 5 or zero budget, truncates to remaining budget (80-node cap). `build_expand_prompt` includes workspace/mode/language, target title/hook/ID, ancestor path, existing child titles, question, depth, and remaining budget. `expand_node` creates a fresh builder session, runs the structured turn, validates, and persists atomically: updates target explanation/key points/suggested questions/`explored_at`, inserts children with `depth+1` and `created_by_job_id`, attaches deduped verified sources (per-child refs matched when reliable, otherwise all turn citations), creates `expand_node` map event, user message when a question was asked, assistant guide message, and increments `graph_version`. Idempotent on retry via `job.result` and `created_by_job_id` checks.
-- Expand failures are non-fatal: the job retries once, then fails while the workspace stays `ready`; a workspace notice is added and the map is untouched. Snapshot now includes `last_job` so the UI can show the failed expansion and retry it. `StructuredTurnResult` now captures `usage`.
-- Worker registers `expand_node`; `execute_job` treats `expand_node` failures as non-fatal (`NON_FATAL_JOB_TYPES`).
-- Frontend: full `GuidePanel` with Markdown explanation rendering (`MarkdownText`), key points, sources, clickable suggested-question chips that prefill the follow-up input, “Explore this branch” button, “Go deeper” state, “Deepest level reached” notice at depth 5, follow-up form calling `/expand`, progress indicator (“Researching this branch…”), disabled controls while a job is active, and error/retry UI. `MindMapNode` has an enabled Explore button, spinner while expanding, and new-node highlight animation. `MindMapCanvas` fits the view to the target node and new children after expansion. `WorkspacePage` polls while `active_job` exists, keeps the target selected, highlights new nodes for 4s, and handles 409/API errors.
-- Tests: 66 backend tests pass (18 new expansion tests covering validation, endpoint 202/404/400/409, atomic persistence, failure/retry, idempotency, source dedupe, depth 5, and 80-node budget); 19 frontend tests pass (7 new covering explored panel, follow-up + progress + new node highlight, error/retry, suggested-question prefill, Explore buttons, depth 5); `npm run build` passes.
-- Live E2E (real Sarvam + Neon dev): document workspace initial map 27.59s (5 nodes, 4 branches, 20 sources). Explore branch: 14.13s total (builder 11.02s), 4 children, 7 citations, usage input 43,997 / cached 41,216 / output 1,579 / web 0. Follow-up on a leaf child: 13.43s total (builder 10.96s), 4 children, 5 key points, 3 citations, usage input 28,602 / cached 26,496 / output 1,138 / web 0. Second expand while active returned `409` with the active job ID. All created Sarvam sessions/agents/KB and DB rows were cleaned up.
-- Live findings: the builder did not return 0 children for a simple one-sentence follow-up (it added 4 sub-topics), so “0 children when no new sub-topic” is not reliably respected; document citations dedupe by `(kind, url/title, quote)` collapses multiple page citations with no quote into one source per node; per-child source refs matched reliably in the live run (each child got 1 document source) while the target kept its existing sources; `knowledge_bases.files.markdown` still returns `404 CHAT_NOT_FOUND`.
-
-### Phase 4 — Tutor Chat, Session Reset, and Voice
-
-- Backend: `app/services/tutor.py` (active tutor session lookup/creation/retirement/restart, compact seed summary from the last 8 messages + map outline, tutor prompt with workspace/mode/language/node context, SSE streaming with `delta`/`done`/`error`, streaming-safe `[cite:<id>]` marker stripping, citation normalization and resolution of reused `cite_id`s from prior assistant messages, persistence of user/assistant messages, no partial assistant message on error/disconnect). `app/services/documents.py` (`add_document` job, file type/size validation, upload to an existing KB without restart, web-only → hybrid KB create/attach + agent redeploy + tutor session restart, idempotent retry, non-fatal failure handling). `app/services/voice.py` (Markdown stripping for TTS). `app/routers/voice.py` (`POST /api/voice/transcribe`, `POST /api/voice/speak`). `POST /api/workspaces/{id}/ask` and `POST /api/workspaces/{id}/documents` implemented; worker registers `add_document`; `add_document` is non-fatal and adds a notice on failure.
-- Frontend: `ChatPanel` (streaming chat bubbles, Markdown, citation chips, node context chip with clear, disabled while a map job is running or a tutor turn is streaming, error/retry), `SpeakerButton` (TTS playback with loading/playing/error states, stops previous audio), `useVoiceRecorder` (MediaRecorder push-to-talk, elapsed timer, 60s auto-stop, transcription into input without auto-send, permission/STT errors), `AddSourceModal` (dropzone, validation, upload progress), session reset banner with client-side localStorage dismissal, enabled “Add source” button, speaker button on guide explanations, chat wired into `GuidePanel`; language selector updates `language_code` + `tts_speaker`.
-- Tests: 88 backend tests pass (22 new: tutor session lifecycle/seeding/streaming/citations/errors, add-document existing KB/web→hybrid/idempotency/failure, STT/TTS endpoints); 28 frontend tests pass (9 new: streaming chat, node context, session reset banner, push-to-talk + permission error, speaker playback/loading, guide explanation speaker, language selector, add source modal); `npm run build` passes.
-- Live E2E (real Sarvam + Neon dev): document bootstrap 20.74s (5 nodes, 5 sources); general tutor chat 13.29s (1 citation, messages persisted); node-context chat 6.86s (`node_id` persisted on both messages); add second document to existing KB 7.55s (session unchanged, epoch unchanged, 2 documents ready) and follow-up about the new document 5.3s (correct answer, 1 citation); web-only → hybrid first document 10.79s (KB attached, mode hybrid, session restarted, epoch incremented, `session_restarted` notice, seed summary 1,354 chars) and first post-restart question 5.64s (correct answer); TTS English 3.45s / 162,332 bytes WAV, Hindi 2.2s / 197,612 bytes WAV; STT English 1.73s exact transcript; cleanup returned 204 for both workspaces.
-- Live findings: `knowledge_bases.files.markdown` still returns `404 CHAT_NOT_FOUND` (outline fetch logs a warning and continues); tutor streaming citations arrived in `data-citations` and were normalized to document sources; the first post-restart turn used seed context and answered from the newly added document; `[cite:<id>]` markers were stripped from streamed and persisted text.
-
-### Phase 5 — Polish, Recap, and Vercel Deployment
-
-- Recap feature: `POST /api/workspaces/{id}/recap` (202 `{job_id}`, 400 when not ready or no explored branches, 409 when a job is active, 404 for other users) enqueues a non-fatal `recap` job (`max_attempts=2`). `app/services/recap.py` gathers explored nodes (title, hook, key points, explanation), calls the tutor agent in a fresh session with a strict Markdown prompt (`## Summary` + 3 recall questions), strips `[cite:<id>]` markers, normalizes citations, stores an assistant message with `kind="recap"` (Alembic migration `9b2f4c7a1d10` adds `messages.kind`), and returns the recap in the workspace snapshot (`recap: {message_id, content, summary, recall_questions, created_at}`). Failed recaps leave the workspace `ready` and add a notice.
-- Frontend recap: enabled Recap button in `WorkspaceHeader` (disabled until a branch is explored or while a job runs), recap progress state, error/retry banner, `RecapCard` in `GuidePanel` with Markdown summary, speaker button, and collapsible recall questions.
-- Polish: mobile Map / Guide / Chat tabs below `lg` with an `OutlineList` fallback for React Flow; `useMediaQuery` hook; Noto Sans + script-specific Noto fonts (Bengali, Devanagari, Gujarati, Gurmukhi, Kannada, Malayalam, Oriya, Tamil, Telugu) loaded in `index.html`; node text wrapping; global `:focus-visible` styles and reduced-motion support; aria labels on nodes/buttons; `onlyRenderVisibleElements` on React Flow; connection-error banner with retry; client-side file validation in `NewWorkspaceModal`; loading/error/empty states retained and extended.
-- Vercel: `vercel.json` with `services.web` (Vite SPA fallback), `services.api` (FastAPI `app.main:app`), top-level `/api/*` → `api` and catch-all → `web` rewrites, and `daemons.worker` (`apps/api/Dockerfile`, `python -m app.worker`, 1 instance in `sin1`, 60s termination grace). API service region set to `sin1` via project `resourceConfig.functionDefaultRegions`.
-- Storage: `VercelBlobStorage` in `app/services/storage.py` using the synchronous `vercel-blob` Python SDK (`put_blob`/`get_blob`/`delete_blob`, private access, overwrite enabled); `make_storage()` selects Blob when `BLOB_READ_WRITE_TOKEN` is set, requires it in production, and uses `LocalStorage` in development. Added `vercel-blob>=0.6` to `pyproject.toml`. Production document uploads are capped at 4 MB (Vercel Function body limit 4.5 MB); development remains 20 MB; `validate_document_upload` now also runs on workspace creation.
-- Worker container fix: `config.py` no longer assumes `API_DIR.parents[1]` exists (the container app lives at `/app`); worker and API suppress `httpx2`/`httpcore2` request logs.
-- Neon production: migrated `main` branch to `9b2f4c7a1d10`; verified all 10 tables, partial unique indexes (`uq_jobs_active_per_workspace`, `uq_nodes_workspace_parent_title`, `uq_sarvam_sessions_active_tutor_per_workspace`), and `messages.kind`.
-- Vercel env vars set for Production: `SARVAM_API_KEY`, `DATABASE_URL` (pooled main), `DATABASE_URL_DIRECT` (direct main), `SESSION_SECRET`, `APP_ENV=production`, `BLOB_READ_WRITE_TOKEN` (private Blob store `anveshan-uploads` in `sin1`), `BLOB_ACCESS=private`, `SARVAM_BUILDER_MODEL`, `SARVAM_TUTOR_MODEL`.
-- Deployment: `vercel --prod --yes` succeeded (final deployment `dpl_4trBLdy96wPeE5qV2tzaLxxWqjbs`); production URL https://anveshan-livid.vercel.app; API function built in `sin1`; worker daemon `ready` with 1/1 instance alive in `sin1`. Vercel Services and Daemons worked on the Hobby plan; no fallback needed. Local `vercel build` failed on Windows with an EPERM symlink error in the Vercel CLI cache, so deployment used remote build via `vercel --prod`.
-- Production smoke test passed end-to-end: health 200; document workspace created with a PDF (initial map 6 nodes, max depth 1); branch expansion (3 children, explored); follow-up expansion (12 nodes); tutor SSE chat (247 chars, done event); recap (360-char summary, 3 recall questions); TTS 148,220-byte WAV; STT exact transcript; second document added to existing KB (`session_will_restart=false`, 2 ready documents); reload persisted 12 nodes, 7 messages, recap, 12 sources. Neon production rows verified (workspace, 2 documents, 12 nodes, 12 sources, 7 messages, 5 jobs, 1 active tutor session, 4 workspace events, 3 map events, 1 recap message). Vercel runtime errors: none.
-- Demo seed: `apps/api/scripts/seed_demo.py` creates/reuses a demo workspace through the public API, expands the first branch, and prints the URL + cookie instructions; idempotent via gitignored `apps/api/scripts/.demo_session.json` (`--force` recreates). Seeded production demo workspace `2a79ef7b-46b8-4679-b791-6bcff2ae4421` (12 nodes, 61 sources).
-- README updated with local setup, tests, production deployment steps, architecture summary, demo seed, and known limitations.
-- Tests: 100 backend tests pass (8 new recap tests + 4 new storage tests); 33 frontend tests pass (5 new recap/mobile tests); `npm run build` passes.
-
-### Follow-up — Focus view polish
-
-- Leaf nodes are no longer isolated in the focus view. Selecting a leaf keeps it selected for the Guide/Chat panel but centers its parent, with the leaf highlighted as one of the parent's children. Root-only and orphan leaves still center themselves because they have no parent view.
-- Expanding a leaf keeps the parent centered while the job runs; once children arrive, the leaf becomes the new focus automatically. Failed expansions leave the parent view in place and keep the error/retry state on the selected leaf.
-- Removed the horizontally scrolling breadcrumb strip from the map toolbar. The “Parent: …” button remains for upward navigation, with whole-map/outline navigation unchanged.
-- Focus changes now refit the viewport through `getFocusFitKey` (effective focus + ordered children), with animated `fitView` easing. Selection-only changes do not refit.
-- Added focus-map transitions: surviving nodes glide between center/child positions, newly mounted nodes fade/scale in, edges fade in, and the mobile stack has a subtle enter animation. All respect `prefers-reduced-motion`.
-- Files: `apps/web/src/components/mindMapLayout.ts`, `FocusMapView.tsx`, `FitViewOnChange.tsx`, `MindMapNode.tsx`, `MobileFocusStack.tsx`, `WholeMapView.tsx`, `MapToolbar.tsx`, `apps/web/src/index.css`, and related tests.
-- Tests: 57 frontend tests pass (`npm test`); `npm run build` passes.
+- **Next step:** Apply migration `c4e8a1f2b7d3` and run the summary backfill on Neon `main` before the next production deploy. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
 
 ## Locked decisions
 
@@ -122,7 +26,7 @@
 | TTS | `bulbul:v4-flash` |
 | Builder model | `deepseekv4.1-flash-1017` (Phase 0: `sarvam-105b` unreliable for `MapPatch`) |
 | Tutor model | `sarvam-105b` |
-| TTS speakers | 11-language defaults in `00-overview.md` / `phase-0-findings.md` |
+| TTS speakers | 11-language defaults in `docs/architecture.md` |
 | DB driver | Sync SQLAlchemy 2.0 + `psycopg` v3 (`postgresql+psycopg://`); API uses pooled URL, Alembic/worker use direct URL |
 | Worker | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`, 1s poll, retry backoff, SIGTERM graceful stop |
 | Phase 1 terminal status | `provisioned` (Phase 2 adds `ready` after initial map generation) |
@@ -172,17 +76,6 @@
 - Voice endpoints are implemented; STT duration is enforced via a 10 MB server size limit and a 60s client auto-stop (the server does not parse audio duration). TTS truncates stripped text to 1,500 characters.
 - Add-document retry after a partial failure past document-ready could add a duplicate `source_added` notice; not observed in the live run.
 - `sarvamai` 0.1.52 still lacks newer speaker IDs in its type literals; runtime accepts them (upgrade to 0.1.53+ when available).
-
-## Phase tracker
-
-| Phase | File | Status |
-|---|---|---|
-| 0 | `01-phase-0-sarvam-spike.md` | Complete |
-| 1 | `02-phase-1-foundation.md` | Complete |
-| 2 | `03-phase-2-ingestion-initial-map.md` | Complete |
-| 3 | `04-phase-3-expansion-followups.md` | Complete |
-| 4 | `05-phase-4-tutor-voice.md` | Complete |
-| 5 | `06-phase-5-polish-deploy.md` | Complete |
 
 ## Session log
 
@@ -361,6 +254,19 @@
 - Known issues: `WorkspacePage.tsx` is 678 lines (down from 918; layout moved to components, remaining polling/job/action state). Migration/backfill still need to be applied to Neon `main` before a production deploy. Local-vs-Neon clock skew makes `test_jobs.py::test_claim_skips_future_jobs_and_claims_distinct_jobs` fail locally.
 - Files changed: `apps/api/app/models/node.py`, `apps/api/app/schemas/map.py`, `apps/api/app/schemas/workspace.py`, `apps/api/app/services/expansion.py`, `apps/api/app/services/map_builder.py`, `apps/api/app/scripts/__init__.py` (new), `apps/api/app/scripts/backfill_summaries.py` (new), `apps/api/alembic/versions/c4e8a1f2b7d3_add_summary_to_nodes.py` (new), `apps/api/tests/fakes.py`, `apps/api/tests/test_expansion.py`, `apps/api/tests/test_map_builder.py`, `apps/api/tests/test_backfill_summaries.py` (new), `apps/web/src/App.tsx`, `apps/web/src/index.css`, `apps/web/src/types/index.ts`, `apps/web/src/hooks/useStoredFlag.ts` (new), `apps/web/src/components/WorkspaceTopBar.tsx` (new), `apps/web/src/components/WorkspacesSidebar.tsx` (new), `apps/web/src/components/BranchPanel.tsx` (new), `apps/web/src/components/BranchContent.tsx` (new), `apps/web/src/components/BranchDigest.tsx` (new), `apps/web/src/components/BranchSources.tsx` (new), `apps/web/src/components/branchDigestHelpers.ts` (new), `apps/web/src/components/branchDigestHelpers.test.ts` (new), `apps/web/src/components/BranchSheet.tsx` (new), `apps/web/src/components/StatusOverlay.tsx` (new), `apps/web/src/components/ChatPanel.tsx`, `apps/web/src/components/MindMapCanvas.tsx`, `apps/web/src/components/FocusMapView.tsx`, `apps/web/src/components/WholeMapView.tsx`, `apps/web/src/components/MobileFocusStack.tsx`, `apps/web/src/components/FitViewOnChange.tsx`, `apps/web/src/components/MapToolbar.tsx`, `apps/web/src/components/GuidePanel.tsx` (deleted), `apps/web/src/components/WorkspaceHeader.tsx` (deleted), `apps/web/src/components/OutlineList.tsx` (deleted), `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `apps/web/src/pages/LibraryPage.tsx`, `apps/web/src/pages/LibraryPage.test.tsx`, `apps/web/src/components/NodeCard.test.tsx`, `apps/web/src/components/mindMapLayout.test.ts`, `apps/web/src/components/wholeMapLayout.test.ts`, `AGENTS.md`, `docs/plan/PROGRESS.md`.
 - Next: apply migration `c4e8a1f2b7d3` to Neon `main` and run `uv run python -m app.scripts.backfill_summaries` before `vercel --prod --yes`; commit the redesign.
+
+### 2026-12-28 — Docs cleanup
+
+- Rewrote `README.md` to remove stale UI/status content, condense known limitations, and link to `docs/` for details.
+- Moved deployment details to `docs/deploy.md` and demo seed / data wipe instructions to `docs/operations.md`.
+- Folded the still-useful reference from `docs/plan/00-overview.md` and `docs/plan/phase-0-findings.md` into `docs/architecture.md` (updated data model, MapPatch contract, Sarvam notes, env vars).
+- Moved `docs/plan/PROGRESS.md` to `docs/PROGRESS.md`; removed the duplicated "Completed" phase narrative and phase tracker; kept current status, locked decisions, open questions/risks, and session log.
+- Deleted `docs/plan/` (phase files `01`–`06`, `00-overview.md`, `phase-0-findings.md`); git history preserves them.
+- Updated `AGENTS.md` pointers to `docs/architecture.md` and `docs/PROGRESS.md`.
+- Decisions: `docs/` holds architecture, deployment, operations, and progress docs; no phase plan files remain in the repo.
+- Known issues: none from this change.
+- Files changed: `README.md`, `AGENTS.md`, `docs/architecture.md` (new), `docs/deploy.md` (new), `docs/operations.md` (new), `docs/PROGRESS.md` (moved from `docs/plan/PROGRESS.md`), `docs/plan/**` (deleted).
+- Next: commit the docs cleanup.
 
 ## How to update this file
 

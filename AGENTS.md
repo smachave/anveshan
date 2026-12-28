@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Anveshan is a two-app repo: `apps/web` (React/Vite/TS) and `apps/api` (FastAPI + worker + Alembic). Root `vercel.json` deploys both plus a worker daemon. Read `README.md` for setup/deploy, `docs/plan/00-overview.md` for architecture, and `docs/plan/PROGRESS.md` for current state/known issues.
+Anveshan is a two-app repo: `apps/web` (React/Vite/TS) and `apps/api` (FastAPI + worker + Alembic). Root `vercel.json` deploys both plus a worker daemon. Read `README.md` for setup/deploy, `docs/architecture.md` for architecture, and `docs/PROGRESS.md` for current state/known issues.
 
 ## Commands (run from the app directory)
 - Python tooling: use `uv` for all Python work in `apps/api`; never use `pip`, `python -m venv`, bare `python`/`pytest`, or manual venv activation. Dev dependencies are the `dev` dependency group.
@@ -39,4 +39,4 @@ Anveshan is a two-app repo: `apps/web` (React/Vite/TS) and `apps/api` (FastAPI +
 ## Deployment and repo conventions
 - `vercel.json` defines Services `web`/`api` and Daemon `worker` (1 instance, `sin1`); `/api/*` routes to `api`, everything else to `web`. The daemon runs in production only, not previews or `vercel dev`.
 - Before `vercel --prod --yes`, migrate Neon `main` with `DATABASE_URL_DIRECT`. On Windows, local `vercel build` can fail with an EPERM symlink error; use the remote build.
-- Repo convention: update `docs/plan/PROGRESS.md` at the end of each work session (what changed, files, decisions, known issues, next step); plan docs also expect a commit.
+- Repo convention: update `docs/PROGRESS.md` at the end of each work session (what changed, files, decisions, known issues, next step) and commit.
