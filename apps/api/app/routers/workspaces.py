@@ -741,11 +741,27 @@ def ask_workspace(
             seed_summary = session.seed_summary
 
     ancestors = load_ancestors(db, node) if node is not None else []
+    nodes = list(
+        db.scalars(
+            select(Node)
+            .where(Node.workspace_id == workspace.id)
+            .order_by(Node.depth, Node.sort_order, Node.created_at)
+        ).all()
+    )
+    documents = list(
+        db.scalars(
+            select(Document)
+            .where(Document.workspace_id == workspace.id)
+            .order_by(Document.created_at)
+        ).all()
+    )
     prompt = build_tutor_prompt(
         workspace,
         node,
         ancestors,
         message,
+        nodes=nodes,
+        documents=documents,
         seed_summary=seed_summary,
     )
 

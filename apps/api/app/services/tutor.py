@@ -26,11 +26,12 @@ from app.services.sarvam import SarvamService
 logger = logging.getLogger(__name__)
 
 SESSION_RESTARTED_MESSAGE = (
-    "New source added. The guide has been restarted to use it. "
+    "New source added. The chat has been restarted to use it. "
     "Your map and chat history are still here."
 )
 
 MAX_SEED_CHARS = 6000
+MAX_MAP_OUTLINE_CHARS = 3000
 RECENT_MESSAGE_LIMIT = 8
 MAX_SEED_HOOK_CHARS = 160
 MAX_SEED_MESSAGE_CHARS = 300
@@ -49,17 +50,34 @@ def strip_cite_markers(text: str) -> str:
     return cleaned.strip()
 
 
+def remove_unknown_cite_markers(text: str, known_ids: set[str]) -> str:
+    """Drop markers whose cite id is not in ``known_ids`` and tidy whitespace."""
+    if not text:
+        return ""
+
+    def replace(match: re.Match[str]) -> str:
+        cite_id = match.group(1).strip()
+        return match.group(0) if cite_id in known_ids else ""
+
+    cleaned = re.sub(r"[ \t]*\[cite:([^\]]*)\]", replace, text)
+    cleaned = re.sub(r"[ \t]*\[cite:[^\]]*$", "", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r" +([.,;:!?])", r"\1", cleaned)
+    return cleaned.strip()
+
+
 def extract_cite_ids(text: str) -> list[str]:
     if not text:
         return []
     return [match.strip() for match in CITE_ID_RE.findall(text) if match.strip()]
 
 
-class CiteMarkerStripper:
-    """Streaming-safe stripper for ``[cite:<id>]`` markers.
+class CiteMarkerPassThrough:
+    """Streaming-safe pass-through for ``[cite:<id>]`` markers.
 
     Markers can be split across ``text-delta`` events, so a potential marker
-    prefix is held back until it is either completed or ruled out.
+    prefix is held back until it is either completed or ruled out. Complete
+    markers are emitted unchanged; an incomplete marker is dropped at flush.
     """
 
     def __init__(self) -> None:
@@ -81,6 +99,7 @@ class CiteMarkerStripper:
                 end = rest.find("]")
                 if end == -1:
                     break
+                output.append(rest[: end + 1])
                 index += end + 1
                 continue
             if "[cite:".startswith(rest):
@@ -93,6 +112,10 @@ class CiteMarkerStripper:
     def flush(self) -> str:
         remaining = self.buffer
         self.buffer = ""
+        if not remaining:
+            return ""
+        if remaining.startswith("[cite:") or "[cite:".startswith(remaining):
+            return ""
         return remaining
 
 
@@ -177,6 +200,28 @@ def _truncate(text: str, limit: int) -> str:
     return text[: limit - 1].rstrip() + "…"
 
 
+def build_map_outline(
+    nodes: list[Node], *, max_nodes: int = 60, max_chars: int = MAX_MAP_OUTLINE_CHARS
+) -> list[str]:
+    """Build compact outline lines (titles, hierarchy, hooks/summaries, explored)."""
+    lines: list[str] = []
+    for node in nodes[:max_nodes]:
+        indent = "  " * min(node.depth, 5)
+        text = " ".join((node.summary or node.hook or "").split())
+        text = _truncate(text, MAX_SEED_HOOK_CHARS)
+        explored = " (explored)" if node.explored_at else ""
+        if text:
+            lines.append(f"{indent}- {node.title}{explored}: {text}")
+        else:
+            lines.append(f"{indent}- {node.title}{explored}")
+    if not lines:
+        return []
+    outline = "\n".join(lines)
+    if len(outline) > max_chars:
+        outline = outline[: max_chars - 1].rstrip() + "…"
+    return outline.splitlines()
+
+
 def build_seed_summary(db: Session, workspace: Workspace) -> str:
     """Build a compact context block for a restarted tutor session."""
     lines: list[str] = [
@@ -195,15 +240,7 @@ def build_seed_summary(db: Session, workspace: Workspace) -> str:
     )
     if nodes:
         lines.append("Map outline:")
-        for node in nodes[:60]:
-            indent = "  " * min(node.depth, 5)
-            hook = " ".join((node.hook or "").split())
-            hook = _truncate(hook, MAX_SEED_HOOK_CHARS)
-            explored = " (explored)" if node.explored_at else ""
-            if hook:
-                lines.append(f"{indent}- {node.title}{explored}: {hook}")
-            else:
-                lines.append(f"{indent}- {node.title}{explored}")
+        lines.extend(build_map_outline(nodes))
 
     recent = list(
         db.scalars(
@@ -309,6 +346,8 @@ def build_tutor_prompt(
     ancestors: list[Node],
     message: str,
     *,
+    nodes: list[Node] | None = None,
+    documents: list[Document] | None = None,
     seed_summary: str | None = None,
 ) -> str:
     language_label = _language_label(workspace)
@@ -321,6 +360,22 @@ def build_tutor_prompt(
     ]
     if workspace.description:
         lines.append(f"Workspace request: {workspace.description}")
+
+    if documents:
+        ready_documents = [
+            document.filename
+            for document in documents
+            if document.filename and document.status == "ready"
+        ]
+        if ready_documents:
+            lines.extend(["", "Documents in this workspace:"])
+            lines.extend(f"- {filename}" for filename in ready_documents)
+
+    if nodes:
+        outline = build_map_outline(nodes)
+        if outline:
+            lines.extend(["", "Current map outline:"])
+            lines.extend(outline)
 
     if node is not None:
         path = [ancestor.title for ancestor in ancestors]
@@ -359,7 +414,12 @@ def build_tutor_prompt(
             "",
             "Instructions:",
             "- Answer conversationally and concisely.",
-            "- Cite the document filename or web URL you relied on.",
+            "- Cite only claims that depend on a source, using the [cite:<id>] markers supplied by your sources.",
+            "- Place the marker immediately after the supported sentence.",
+            "- Use one marker per supported sentence or paragraph; do not repeat the same marker on every sentence.",
+            "- Aim for 1–3 citations per answer; use more only when genuinely needed.",
+            "- Do not cite common knowledge.",
+            "- Do not add a separate Sources list.",
             "- Do not change or propose changes to the mind map; this is a chat answer only.",
             f"- Respond only in {language_label}. Do not add English meta commentary.",
             "",
@@ -411,7 +471,7 @@ def stream_tutor_response(
 ) -> Iterator[str]:
     """Stream a tutor turn to the browser as SSE and persist the final message."""
     db = Session(bind=bind, autoflush=False, autocommit=False, expire_on_commit=False)
-    stripper = CiteMarkerStripper()
+    pass_through = CiteMarkerPassThrough()
     raw_text_parts: list[str] = []
     turn_raw_citations: list[dict[str, Any]] = []
     error_message: str | None = None
@@ -434,7 +494,7 @@ def stream_tutor_response(
                         if not delta:
                             continue
                         raw_text_parts.append(delta)
-                        display = stripper.feed(delta)
+                        display = pass_through.feed(delta)
                         if display:
                             yield _sse_event("delta", {"text": display})
                     elif kind == "data-citations":
@@ -468,15 +528,12 @@ def stream_tutor_response(
             )
             return
 
-        tail = stripper.flush()
+        tail = pass_through.flush()
         if tail:
-            display_tail = strip_cite_markers(tail)
-            if display_tail:
-                yield _sse_event("delta", {"text": display_tail})
+            yield _sse_event("delta", {"text": tail})
 
         raw_text = "".join(raw_text_parts)
-        final_text = strip_cite_markers(raw_text).strip()
-        if not final_text:
+        if not strip_cite_markers(raw_text).strip():
             yield _sse_event("error", {"message": "Tutor returned an empty response"})
             return
 
@@ -496,23 +553,26 @@ def stream_tutor_response(
         for citation in normalized_turn:
             if citation.cite_id:
                 citation_map[citation.cite_id] = citation.to_dict()
-        turn_citation_dicts = [citation.to_dict() for citation in normalized_turn]
 
         referenced_ids = extract_cite_ids(raw_text)
-        if referenced_ids:
-            selected: list[dict[str, Any]] = []
-            seen_ids: set[str] = set()
-            for cite_id in referenced_ids:
-                if cite_id in seen_ids:
-                    continue
-                seen_ids.add(cite_id)
-                if cite_id in citation_map:
-                    selected.append(citation_map[cite_id])
-            if not selected:
-                selected = turn_citation_dicts
-        else:
-            selected = turn_citation_dicts
+        selected: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for cite_id in referenced_ids:
+            if cite_id in seen_ids:
+                continue
+            seen_ids.add(cite_id)
+            if cite_id in citation_map:
+                selected.append(citation_map[cite_id])
         final_citations = dedupe_citations(selected)
+        known_ids = {
+            citation["cite_id"]
+            for citation in final_citations
+            if isinstance(citation.get("cite_id"), str)
+        }
+        final_text = remove_unknown_cite_markers(raw_text, known_ids)
+        if not final_text:
+            yield _sse_event("error", {"message": "Tutor returned an empty response"})
+            return
 
         message = Message(
             workspace_id=workspace_id,

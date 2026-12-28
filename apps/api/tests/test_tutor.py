@@ -235,8 +235,7 @@ def test_ask_streams_deltas_persists_messages_and_citations(
 
     events = _parse_sse(response.text)
     deltas = [payload["text"] for event, payload in events if event == "delta"]
-    assert "".join(deltas) == "Hello world"
-    assert all("[cite:" not in delta for delta in deltas)
+    assert "".join(deltas) == "Hello world[cite:kb-1]"
     done = [payload for event, payload in events if event == "done"]
     assert len(done) == 1
     assert done[0]["message_id"]
@@ -256,7 +255,7 @@ def test_ask_streams_deltas_persists_messages_and_citations(
     ]
     assert messages[1]["content"] == "Explain the main argument"
     assert messages[1]["node_id"] is None
-    assert messages[2]["content"] == "Hello world"
+    assert messages[2]["content"] == "Hello world[cite:kb-1]"
     assert messages[2]["node_id"] is None
     assert messages[2]["citations"][0]["cite_id"] == "kb-1"
     assert messages[2]["id"] == done[0]["message_id"]
@@ -267,6 +266,14 @@ def test_ask_streams_deltas_persists_messages_and_citations(
     assert "Workspace title: Test workspace" in prompt
     assert "Mode: document" in prompt
     assert "Target language: English (en-IN)" in prompt
+    assert "Documents in this workspace:" in prompt
+    assert "- notes.txt" in prompt
+    assert "Current map outline:" in prompt
+    assert "- Test workspace" in prompt
+    assert "Branch One" in prompt
+    assert "First branch hook" in prompt
+    assert "Cite only claims that depend on a source" in prompt
+    assert "Do not add a separate Sources list" in prompt
     assert "User question: Explain the main argument" in prompt
     assert "Do not change or propose changes to the mind map" in prompt
 
@@ -405,7 +412,7 @@ def test_ask_seed_context_prepended_only_to_first_turn_after_restart(
     assert "User question: Second after restart" in second_prompt
 
     snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
-    assert len(snapshot["messages"]) == 7  # guide + 3 user + 3 assistant
+    assert len(snapshot["messages"]) == 7  # initial + 3 user + 3 assistant
 
 
 def test_ask_resolves_reused_citation_from_prior_messages(
@@ -435,7 +442,7 @@ def test_ask_resolves_reused_citation_from_prior_messages(
     assert done["citations"][0]["title"] == "notes.txt"
 
     snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
-    assert snapshot["messages"][-1]["content"] == "Again"
+    assert snapshot["messages"][-1]["content"] == "Again [cite:kb-1]"
     assert snapshot["messages"][-1]["citations"][0]["cite_id"] == "kb-1"
 
 
@@ -471,7 +478,7 @@ def test_ask_stream_error_does_not_save_partial_assistant_message(
     assert snapshot["messages"][-1]["content"] == "Will fail"
 
 
-def test_ask_strips_cite_markers_split_across_deltas(
+def test_ask_preserves_cite_markers_split_across_deltas(
     client, session_factory, storage, fake_sarvam
 ):
     workspace_id, _snapshot = _setup_ready_workspace(
@@ -500,6 +507,133 @@ def test_ask_strips_cite_markers_split_across_deltas(
     deltas = "".join(
         payload["text"] for event, payload in events if event == "delta"
     )
-    assert "[cite:" not in deltas
+    assert deltas == "Hi [cite:kb-1] there"
     snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
-    assert snapshot["messages"][-1]["content"] == "Hi there"
+    assert snapshot["messages"][-1]["content"] == "Hi [cite:kb-1] there"
+
+
+def test_ask_drops_incomplete_marker_at_flush(
+    client, session_factory, storage, fake_sarvam
+):
+    workspace_id, _snapshot = _setup_ready_workspace(
+        client, session_factory, storage, fake_sarvam
+    )
+    fake_sarvam.tutor_events = [
+        {"type": "text-delta", "delta": "Hi [cite:kb-1"},
+        {"type": "finish", "finishReason": "stop"},
+    ]
+
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/ask",
+        json={"message": "Incomplete marker"},
+    )
+    assert response.status_code == 200
+    events = _parse_sse(response.text)
+    deltas = "".join(
+        payload["text"] for event, payload in events if event == "delta"
+    )
+    assert deltas == "Hi "
+    snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
+    assert snapshot["messages"][-1]["content"] == "Hi"
+
+
+def test_ask_returns_only_referenced_citations_without_fallback(
+    client, session_factory, storage, fake_sarvam
+):
+    workspace_id, _snapshot = _setup_ready_workspace(
+        client, session_factory, storage, fake_sarvam
+    )
+    turn_citations = [
+        {"cite_id": "kb-1", "type": "kb", "label": "notes.txt", "page": 1},
+        {
+            "cite_id": "web-1",
+            "type": "web",
+            "url": "https://example.com/context",
+            "title": "Context",
+            "snippet": "Extra context.",
+        },
+    ]
+    fake_sarvam.tutor_events = [
+        {"type": "data-citations", "data": {"citations": turn_citations}},
+        {"type": "text-delta", "delta": "Only the document [cite:kb-1]."},
+        {"type": "finish", "finishReason": "stop"},
+    ]
+    first = client.post(
+        f"/api/workspaces/{workspace_id}/ask",
+        json={"message": "Use one source"},
+    )
+    assert first.status_code == 200
+    first_done = [payload for event, payload in _parse_sse(first.text) if event == "done"][0]
+    assert [citation["cite_id"] for citation in first_done["citations"]] == ["kb-1"]
+
+    fake_sarvam.tutor_events = [
+        {"type": "data-citations", "data": {"citations": turn_citations}},
+        {"type": "text-delta", "delta": "No markers here."},
+        {"type": "finish", "finishReason": "stop"},
+    ]
+    second = client.post(
+        f"/api/workspaces/{workspace_id}/ask",
+        json={"message": "No sources needed"},
+    )
+    assert second.status_code == 200
+    second_done = [payload for event, payload in _parse_sse(second.text) if event == "done"][0]
+    assert second_done["citations"] == []
+    snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
+    assert snapshot["messages"][-1]["content"] == "No markers here."
+    assert snapshot["messages"][-1]["citations"] == []
+
+
+def test_ask_removes_unknown_cite_markers(
+    client, session_factory, storage, fake_sarvam
+):
+    workspace_id, _snapshot = _setup_ready_workspace(
+        client, session_factory, storage, fake_sarvam
+    )
+    fake_sarvam.tutor_events = [
+        {
+            "type": "data-citations",
+            "data": {
+                "citations": [
+                    {"cite_id": "kb-1", "type": "kb", "label": "notes.txt"}
+                ]
+            },
+        },
+        {
+            "type": "text-delta",
+            "delta": "Hello [cite:missing] world [cite:kb-1]",
+        },
+        {"type": "finish", "finishReason": "stop"},
+    ]
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/ask",
+        json={"message": "Unknown marker"},
+    )
+    assert response.status_code == 200
+    done = [payload for event, payload in _parse_sse(response.text) if event == "done"][0]
+    assert [citation["cite_id"] for citation in done["citations"]] == ["kb-1"]
+    snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
+    assert snapshot["messages"][-1]["content"] == "Hello world [cite:kb-1]"
+
+
+def test_ask_prompt_includes_explored_summary_in_map_outline(
+    client, session_factory, storage, fake_sarvam
+):
+    workspace_id, snapshot = _setup_ready_workspace(
+        client, session_factory, storage, fake_sarvam
+    )
+    branch = next(node for node in snapshot["nodes"] if node["depth"] == 1)
+    db = session_factory()
+    node = db.get(Node, uuid.UUID(branch["id"]))
+    node.summary = "A concise branch summary."
+    node.explored_at = utcnow()
+    db.commit()
+    db.close()
+
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/ask",
+        json={"message": "What is explored?"},
+    )
+    assert response.status_code == 200
+    prompt = fake_sarvam.calls_of("stream_turn")[-1]["input"]
+    assert "Current map outline:" in prompt
+    assert f"- {branch['title']} (explored): A concise branch summary." in prompt
