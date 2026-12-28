@@ -10,6 +10,7 @@ import {
 import AddSourceModal from '../components/AddSourceModal'
 import BranchPanel, { type QuestionPrefill } from '../components/BranchPanel'
 import BranchSheet, { type SheetSnap } from '../components/BranchSheet'
+import ChatPanel from '../components/ChatPanel'
 import DeleteWorkspaceDialog from '../components/DeleteWorkspaceDialog'
 import MindMapCanvas, { type MapViewMode } from '../components/MindMapCanvas'
 import StatusOverlay, { getWorkspaceProgress } from '../components/StatusOverlay'
@@ -41,7 +42,7 @@ export default function WorkspacePage() {
   const [panelOpen, setPanelOpen] = useState(() =>
     storedBool('anveshan-panel-open', true),
   )
-  const [panelTab, setPanelTab] = useState<'branch' | 'guide'>('branch')
+  const [chatOpen, setChatOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     storedBool(
       'anveshan-sidebar-open',
@@ -259,7 +260,6 @@ export default function WorkspacePage() {
   const handleSelectNode = useCallback((nodeId: string) => {
     setSelectedNodeId(nodeId)
     setPanelOpen(true)
-    setPanelTab('branch')
     setExpandError(null)
     setPrefillQuestion(null)
   }, [])
@@ -305,7 +305,6 @@ export default function WorkspacePage() {
       setSelectedNodeId(nodeId)
       setMapViewMode('focus')
       setPanelOpen(true)
-      setPanelTab('branch')
       setPrefillQuestion(null)
       setLastExpandAttempt({ nodeId, question })
       try {
@@ -332,7 +331,6 @@ export default function WorkspacePage() {
   const handlePrefillQuestion = useCallback((nodeId: string, question: string) => {
     setSelectedNodeId(nodeId)
     setPanelOpen(true)
-    setPanelTab('branch')
     setExpandError(null)
     setPrefillQuestion({ nodeId, question, key: Date.now() })
   }, [])
@@ -507,7 +505,8 @@ export default function WorkspacePage() {
     recapSubmitting ||
     exploredCount === 0
   const recapLoading = recapSubmitting || creatingRecap
-  const panelInset = isDesktop && panelOpen ? PANEL_WIDTH + 24 : 0
+  const panelInset =
+    isDesktop && (chatOpen || panelOpen) ? PANEL_WIDTH + 24 : 0
   const hasMap = workspace.status === 'ready' && nodes.length > 0
 
   function handleRetryExpansion() {
@@ -536,7 +535,6 @@ export default function WorkspacePage() {
     sources,
     selectedNode,
     onClearSelection: handleOverview,
-    onClearNodeContext: handleClearNodeContext,
     onExpand: (nodeId: string, question?: string) => void handleExpand(nodeId, question),
     expandingNodeId,
     actionsDisabled,
@@ -544,9 +542,6 @@ export default function WorkspacePage() {
     onRetryExpansion: handleRetryExpansion,
     prefillQuestion,
     onPrefillQuestion: handlePrefillQuestion,
-    messages,
-    onRefreshChat: () => setReloadKey((key) => key + 1),
-    chatDisabled: actionsDisabled,
     recap,
   }
 
@@ -562,6 +557,9 @@ export default function WorkspacePage() {
         onLanguageChange={(code) => void handleLanguageChange(code)}
         languageUpdating={languageUpdating}
         languageError={languageError}
+        chatOpen={chatOpen}
+        onToggleChat={() => setChatOpen((open) => !open)}
+        chatDisabled={!hasMap}
         onAddSource={() => setAddSourceOpen(true)}
         addSourceDisabled={workspace.status !== 'ready' || Boolean(active_job)}
         onRecap={() => void handleRecap()}
@@ -616,8 +614,6 @@ export default function WorkspacePage() {
             panelOpen ? (
               <BranchPanel
                 {...branchProps}
-                panelTab={panelTab}
-                onPanelTabChange={setPanelTab}
                 onClosePanel={() => setPanelOpen(false)}
                 onDrillDown={handleDrillDown}
                 focusedNodeId={focusedNodeId}
@@ -637,14 +633,53 @@ export default function WorkspacePage() {
           ) : (
             <BranchSheet
               {...branchProps}
-              panelTab={panelTab}
-              onPanelTabChange={setPanelTab}
               onDrillDown={handleDrillDown}
               focusedNodeId={focusedNodeId}
               mapViewMode={mapViewMode}
               sheetSnap={sheetSnap}
               onSnapChange={setSheetSnap}
             />
+          ))}
+
+        {hasMap &&
+          (isDesktop ? (
+            <aside
+              data-testid="chat-drawer"
+              data-open={chatOpen}
+              aria-hidden={!chatOpen}
+              className={`absolute bottom-3 right-3 top-3 z-30 flex w-[400px] flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl ${
+                chatOpen ? '' : 'hidden'
+              }`}
+            >
+              <ChatPanel
+                workspace={workspace}
+                messages={messages}
+                selectedNode={selectedNode}
+                onClearNodeContext={handleClearNodeContext}
+                disabled={actionsDisabled}
+                onRefresh={() => setReloadKey((key) => key + 1)}
+                onClose={() => setChatOpen(false)}
+              />
+            </aside>
+          ) : (
+            <div
+              data-testid="chat-sheet"
+              data-open={chatOpen}
+              aria-hidden={!chatOpen}
+              className={`absolute inset-0 z-30 flex flex-col overflow-hidden bg-white ${
+                chatOpen ? '' : 'hidden'
+              }`}
+            >
+              <ChatPanel
+                workspace={workspace}
+                messages={messages}
+                selectedNode={selectedNode}
+                onClearNodeContext={handleClearNodeContext}
+                disabled={actionsDisabled}
+                onRefresh={() => setReloadKey((key) => key + 1)}
+                onClose={() => setChatOpen(false)}
+              />
+            </div>
           ))}
 
         <WorkspacesSidebar

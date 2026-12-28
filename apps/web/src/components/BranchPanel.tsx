@@ -1,9 +1,7 @@
-import type { MessageRecord } from '../types'
 import BranchContent, {
   type BranchContentProps,
   type QuestionPrefill,
 } from './BranchContent'
-import ChatPanel from './ChatPanel'
 import { InlineText } from './MarkdownText'
 import SpeakerButton from './SpeakerButton'
 import { buildDigestSpeech } from './branchDigestHelpers'
@@ -12,16 +10,10 @@ import type { MapViewMode } from './MapToolbar'
 export type { QuestionPrefill }
 
 export interface BranchPanelProps extends BranchContentProps {
-  panelTab: 'branch' | 'guide'
-  onPanelTabChange: (tab: 'branch' | 'guide') => void
   onClosePanel: () => void
   onDrillDown: (nodeId: string) => void
   focusedNodeId: string | null
   mapViewMode: MapViewMode
-  onClearNodeContext?: () => void
-  messages: MessageRecord[]
-  onRefreshChat?: () => void
-  chatDisabled?: boolean
 }
 
 export default function BranchPanel({
@@ -29,14 +21,11 @@ export default function BranchPanel({
   nodes,
   sources,
   selectedNode,
-  panelTab,
-  onPanelTabChange,
   onClosePanel,
   onDrillDown,
   focusedNodeId,
   mapViewMode,
   onClearSelection,
-  onClearNodeContext = onClearSelection,
   onExpand,
   expandingNodeId = null,
   actionsDisabled = false,
@@ -44,9 +33,6 @@ export default function BranchPanel({
   onRetryExpansion,
   prefillQuestion = null,
   onPrefillQuestion,
-  messages,
-  onRefreshChat,
-  chatDisabled = false,
   recap = null,
 }: BranchPanelProps) {
   const rootNode = nodes.find((node) => node.depth === 0) ?? null
@@ -65,39 +51,11 @@ export default function BranchPanel({
 
   return (
     <aside
-      data-testid="guide-panel"
+      data-testid="branch-panel"
       className="absolute bottom-3 right-3 top-3 z-20 flex w-[400px] flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl"
     >
       <header className="shrink-0 border-b border-stone-200 px-4 pb-3 pt-3">
-        <div className="flex items-center justify-between gap-2">
-          <div
-            role="tablist"
-            aria-label="Branch panel views"
-            data-testid="panel-tabs"
-            className="flex rounded-lg bg-stone-100 p-0.5"
-          >
-            {(
-              [
-                { id: 'branch', label: 'Branch' },
-                { id: 'guide', label: 'Guide' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={panelTab === tab.id}
-                onClick={() => onPanelTabChange(tab.id)}
-                className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
-                  panelTab === tab.id
-                    ? 'bg-white text-moss shadow-sm'
-                    : 'text-stone-600 hover:text-ink'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center justify-end">
           <button
             type="button"
             onClick={onClosePanel}
@@ -108,7 +66,7 @@ export default function BranchPanel({
           </button>
         </div>
 
-        <div className="mt-3 flex items-start justify-between gap-2">
+        <div className="mt-1 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
               {selectedNode
@@ -174,40 +132,21 @@ export default function BranchPanel({
         </div>
       </header>
 
-      {panelTab === 'guide' ? (
-        <div className="flex min-h-0 flex-1 flex-col p-4">
-          <h3 className="shrink-0 text-xs font-semibold uppercase tracking-wide text-stone-500">
-            Ask the guide
-          </h3>
-          <div className="mt-2 min-h-0 flex-1">
-            <ChatPanel
-              workspace={workspace}
-              messages={messages}
-              selectedNode={selectedNode}
-              onClearNodeContext={onClearNodeContext}
-              disabled={chatDisabled}
-              onRefresh={onRefreshChat}
-              embedded
-            />
-          </div>
-        </div>
-      ) : (
-        <BranchContent
-          workspace={workspace}
-          nodes={nodes}
-          sources={sources}
-          selectedNode={selectedNode}
-          onClearSelection={onClearSelection}
-          onExpand={onExpand}
-          expandingNodeId={expandingNodeId}
-          actionsDisabled={actionsDisabled}
-          expansionError={expansionError}
-          onRetryExpansion={onRetryExpansion}
-          prefillQuestion={prefillQuestion}
-          onPrefillQuestion={onPrefillQuestion}
-          recap={recap}
-        />
-      )}
+      <BranchContent
+        workspace={workspace}
+        nodes={nodes}
+        sources={sources}
+        selectedNode={selectedNode}
+        onClearSelection={onClearSelection}
+        onExpand={onExpand}
+        expandingNodeId={expandingNodeId}
+        actionsDisabled={actionsDisabled}
+        expansionError={expansionError}
+        onRetryExpansion={onRetryExpansion}
+        prefillQuestion={prefillQuestion}
+        onPrefillQuestion={onPrefillQuestion}
+        recap={recap}
+      />
     </aside>
   )
 }

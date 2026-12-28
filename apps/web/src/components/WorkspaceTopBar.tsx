@@ -19,6 +19,9 @@ interface WorkspaceTopBarProps {
   onLanguageChange: (languageCode: string) => void
   languageUpdating?: boolean
   languageError?: string | null
+  chatOpen?: boolean
+  onToggleChat?: () => void
+  chatDisabled?: boolean
   onAddSource?: () => void
   addSourceDisabled?: boolean
   onRecap?: () => void
@@ -38,6 +41,9 @@ export default function WorkspaceTopBar({
   onLanguageChange,
   languageUpdating = false,
   languageError = null,
+  chatOpen = false,
+  onToggleChat,
+  chatDisabled = false,
   onAddSource,
   addSourceDisabled = false,
   onRecap,
@@ -139,6 +145,36 @@ export default function WorkspaceTopBar({
           </span>
         )}
 
+        <button
+          type="button"
+          data-testid="ask-button"
+          aria-label="Ask"
+          aria-pressed={chatOpen}
+          onClick={onToggleChat}
+          disabled={chatDisabled || !onToggleChat}
+          title={
+            chatDisabled
+              ? 'Wait for the map to be ready'
+              : 'Ask about this map'
+          }
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400 ${
+            chatOpen
+              ? 'border-moss bg-leaf text-moss'
+              : 'border-moss/40 bg-white text-moss hover:bg-leaf'
+          }`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="h-4 w-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span className="hidden sm:inline">Ask</span>
+        </button>
         <button
           type="button"
           onClick={onAddSource}

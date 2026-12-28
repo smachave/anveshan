@@ -4,6 +4,7 @@ export type InlineSegment =
   | { type: 'text'; value: string }
   | { type: 'code'; value: string }
   | { type: 'math'; value: string; display: boolean }
+  | { type: 'cite'; value: string }
 
 function escapeHtml(text: string): string {
   return text
@@ -104,6 +105,19 @@ export function parseInlineSegments(text: string): InlineSegment[] {
   while (index < text.length) {
     const char = text[index]
 
+    if (char === '[' && text.startsWith('[cite:', index)) {
+      const end = text.indexOf(']', index + 6)
+      if (end !== -1) {
+        const citeId = text.slice(index + 6, end).trim()
+        if (citeId) {
+          flush()
+          segments.push({ type: 'cite', value: citeId })
+          index = end + 1
+          continue
+        }
+      }
+    }
+
     if (char === '\\') {
       const next = text[index + 1]
       if (next === '(' || next === '[') {
@@ -203,4 +217,14 @@ export function parseInlineSegments(text: string): InlineSegment[] {
 
   flush()
   return segments
+}
+
+export function extractCiteIds(text: string): string[] {
+  const ids: string[] = []
+  for (const segment of parseInlineSegments(text)) {
+    if (segment.type === 'cite') {
+      ids.push(segment.value)
+    }
+  }
+  return ids
 }

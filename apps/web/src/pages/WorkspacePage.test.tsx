@@ -9,6 +9,7 @@ import {
   getWorkspace,
   listWorkspaces,
   requestRecap,
+  resolveCitation,
   retryWorkspace,
   speakText,
   streamAsk,
@@ -36,6 +37,7 @@ vi.mock('../api/client', () => ({
   requestRecap: vi.fn(),
   addDocument: vi.fn(),
   streamAsk: vi.fn(),
+  resolveCitation: vi.fn(),
   transcribeAudio: vi.fn(),
   speakText: vi.fn(),
   listWorkspaces: vi.fn(),
@@ -230,6 +232,7 @@ describe('WorkspacePage', () => {
     vi.mocked(requestRecap).mockReset()
     vi.mocked(addDocument).mockReset()
     vi.mocked(streamAsk).mockReset()
+    vi.mocked(resolveCitation).mockReset()
     vi.mocked(transcribeAudio).mockReset()
     vi.mocked(speakText).mockReset()
     vi.mocked(listWorkspaces).mockReset()
@@ -301,10 +304,10 @@ describe('WorkspacePage', () => {
       'aria-pressed',
       'true',
     )
-    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+    expect(screen.getByTestId('branch-panel')).toHaveTextContent('Light Reactions')
 
     fireEvent.click(
-      within(screen.getByTestId('guide-panel')).getByTestId(
+      within(screen.getByTestId('branch-panel')).getByTestId(
         'branch-focus-button',
       ),
     )
@@ -361,7 +364,7 @@ describe('WorkspacePage', () => {
     )
 
     fireEvent.click(
-      within(screen.getByTestId('guide-panel')).getByTestId(
+      within(screen.getByTestId('branch-panel')).getByTestId(
         'branch-focus-button',
       ),
     )
@@ -399,7 +402,7 @@ describe('WorkspacePage', () => {
     )
 
     fireEvent.click(
-      within(screen.getByTestId('guide-panel')).getByTestId(
+      within(screen.getByTestId('branch-panel')).getByTestId(
         'branch-focus-button',
       ),
     )
@@ -434,7 +437,7 @@ describe('WorkspacePage', () => {
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
     fireEvent.click(
-      within(screen.getByTestId('guide-panel')).getByTestId(
+      within(screen.getByTestId('branch-panel')).getByTestId(
         'branch-focus-button',
       ),
     )
@@ -452,7 +455,7 @@ describe('WorkspacePage', () => {
       'true',
     )
     expect(screen.queryByTestId('mindmap-leaf-status')).not.toBeInTheDocument()
-    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+    expect(screen.getByTestId('branch-panel')).toHaveTextContent('Light Reactions')
   })
 
   it('shows a leaf state only when the root has no children', async () => {
@@ -473,7 +476,7 @@ describe('WorkspacePage', () => {
     )
   })
 
-  it('updates the guide panel when a node is selected', async () => {
+  it('updates the branch panel when a node is selected', async () => {
     const root = makeNode('node-root', 'Photosynthesis', 0, null, {
       hook: 'How plants turn sunlight into food.',
       suggested_questions: ['Why is photosynthesis important?'],
@@ -494,7 +497,7 @@ describe('WorkspacePage', () => {
     const branchNode = await screen.findByTestId('mindmap-node-node-1')
     fireEvent.click(branchNode)
 
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     expect(panel).toHaveTextContent('Light Reactions')
     expect(panel).toHaveTextContent('Capturing sunlight in the thylakoid.')
     expect(panel).toHaveTextContent('What happens in photosystem II?')
@@ -563,7 +566,7 @@ describe('WorkspacePage', () => {
     expect(node.querySelector('.katex')).not.toBeNull()
 
     fireEvent.click(node)
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     expect(panel.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(4)
     expect(panel).not.toHaveTextContent('$E=mc^2$')
   })
@@ -589,7 +592,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     expect(panel).toHaveTextContent('Light reactions')
     expect(panel).toHaveTextContent('thylakoid')
     expect(panel).toHaveTextContent('Captures sunlight')
@@ -622,7 +625,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     const summary = within(panel).getByText(
       'Light reactions capture sunlight in the thylakoid.',
     )
@@ -669,9 +672,9 @@ describe('WorkspacePage', () => {
       'aria-pressed',
       'true',
     )
-    expect(screen.getByTestId('guide-panel')).toHaveTextContent('Light Reactions')
+    expect(screen.getByTestId('branch-panel')).toHaveTextContent('Light Reactions')
     expect(
-      within(screen.getByTestId('guide-panel')).getByTestId(
+      within(screen.getByTestId('branch-panel')).getByTestId(
         'branch-focus-button',
       ),
     ).toBeInTheDocument()
@@ -767,9 +770,12 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const input = screen.getByPlaceholderText('Ask about Light Reactions…')
+    expect(screen.getByText('Expand with a question')).toBeInTheDocument()
+    const input = screen.getByPlaceholderText(
+      'Ask a follow-up about Light Reactions…',
+    )
     await user.type(input, 'Why is it important?')
-    await user.click(screen.getByRole('button', { name: 'Ask' }))
+    await user.click(screen.getByRole('button', { name: 'Expand' }))
 
     await waitFor(() =>
       expect(expandNode).toHaveBeenCalledWith(
@@ -793,7 +799,7 @@ describe('WorkspacePage', () => {
       'data-variant',
       'center',
     )
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     await waitFor(() =>
       expect(panel).toHaveTextContent(
         'Updated explanation for light reactions.',
@@ -833,7 +839,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     expect(panel).toHaveTextContent('Builder exploded')
     await user.click(within(panel).getByRole('button', { name: 'Retry' }))
     await waitFor(() =>
@@ -851,25 +857,25 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     await user.click(
       within(panel).getByRole('button', {
         name: 'What happens in photosystem II?',
       }),
     )
-    expect(screen.getByPlaceholderText('Ask about Light Reactions…')).toHaveValue(
-      'What happens in photosystem II?',
-    )
+    expect(
+      screen.getByPlaceholderText('Ask a follow-up about Light Reactions…'),
+    ).toHaveValue('What happens in photosystem II?')
   })
 
-  it('explores a branch from the guide panel header button', async () => {
+  it('explores a branch from the branch panel header button', async () => {
     const user = userEvent.setup()
     vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
     vi.mocked(expandNode).mockResolvedValue({ job_id: 'job-expand' })
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     const scroll = within(panel).getByTestId('branch-content-scroll')
     expect(
       within(scroll).queryByRole('button', { name: 'Explore this branch' }),
@@ -893,7 +899,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     expect(
       within(panel).queryByTestId('branch-explore-button'),
     ).not.toBeInTheDocument()
@@ -919,7 +925,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const button = within(screen.getByTestId('guide-panel')).getByTestId(
+    const button = within(screen.getByTestId('branch-panel')).getByTestId(
       'branch-explore-button',
     )
     expect(button).toHaveTextContent('Researching…')
@@ -952,9 +958,11 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-deep'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     expect(panel).toHaveTextContent('Deepest level reached')
-    expect(screen.getByPlaceholderText('Ask about Deep Branch…')).not.toBeDisabled()
+    expect(
+      screen.getByPlaceholderText('Ask a follow-up about Deep Branch…'),
+    ).not.toBeDisabled()
   })
 
   it('restores the same map after reload', async () => {
@@ -1028,7 +1036,7 @@ describe('WorkspacePage', () => {
     })
     renderPage()
 
-    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
+    await user.click(await screen.findByTestId('ask-button'))
     const input = await screen.findByPlaceholderText('Ask a question…')
     await user.type(input, 'Explain the main argument')
     await user.click(screen.getByRole('button', { name: 'Send' }))
@@ -1066,6 +1074,208 @@ describe('WorkspacePage', () => {
     expect(input).not.toBeDisabled()
   })
 
+  it('has no Branch/Guide tabs and toggles chat with the Ask button', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    renderPage()
+
+    await screen.findByTestId('mindmap-node-node-1')
+    expect(
+      screen.queryByRole('tab', { name: 'Branch' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Guide' })).not.toBeInTheDocument()
+    const drawer = screen.getByTestId('chat-drawer')
+    expect(drawer).toHaveAttribute('data-open', 'false')
+    await user.click(screen.getByTestId('ask-button'))
+    expect(drawer).toHaveAttribute('data-open', 'true')
+    expect(screen.getByText('Ask about this map')).toBeInTheDocument()
+    expect(screen.getByText('Answers from your sources')).toBeInTheDocument()
+    expect(screen.getByTestId('chat-source-scope')).toHaveTextContent('Web')
+    await user.click(screen.getByTestId('ask-button'))
+    expect(drawer).toHaveAttribute('data-open', 'false')
+  })
+
+  it('keeps chat open and updates context when selecting a node', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+    expect(screen.getByTestId('chat-drawer')).toHaveAttribute(
+      'data-open',
+      'true',
+    )
+    expect(screen.getByTestId('chat-context-chip')).toHaveTextContent(
+      'Asking about: Light Reactions',
+    )
+  })
+
+  it('keeps streaming when chat is closed mid-answer', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    let capturedHandlers: { onDelta?: (text: string) => void } | undefined
+    let resolveAsk:
+      | ((value: { message_id: string; citations: CitationRecord[] }) => void)
+      | undefined
+    vi.mocked(streamAsk).mockImplementation((_workspaceId, _body, handlers) => {
+      capturedHandlers = handlers
+      return new Promise((resolve) => {
+        resolveAsk = resolve
+      })
+    })
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    const input = screen.getByPlaceholderText('Ask a question…')
+    await user.type(input, 'Keep going')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(streamAsk).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: 'Close chat' }))
+    expect(screen.getByTestId('chat-drawer')).toHaveAttribute(
+      'data-open',
+      'false',
+    )
+    act(() => {
+      capturedHandlers?.onDelta?.('Done')
+    })
+    await act(async () => {
+      resolveAsk?.({ message_id: 'msg-late', citations: [] })
+    })
+    await user.click(screen.getByTestId('ask-button'))
+    expect(await screen.findByTestId('chat-message-msg-late')).toHaveTextContent(
+      'Done',
+    )
+  })
+
+  it('sends a starter prompt from the empty chat state', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
+    vi.mocked(streamAsk).mockResolvedValue({
+      message_id: 'msg-1',
+      citations: [],
+    })
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    expect(screen.getByTestId('chat-empty-state')).toHaveTextContent(
+      'Summarize this map',
+    )
+    await user.click(screen.getByRole('button', { name: 'Summarize this map' }))
+    await waitFor(() =>
+      expect(streamAsk).toHaveBeenCalledWith(
+        'ws-1',
+        { message: 'Summarize this map', node_id: null },
+        expect.objectContaining({ onDelta: expect.any(Function) }),
+      ),
+    )
+  })
+
+  it('renders inline superscript citations and opens citation details', async () => {
+    const user = userEvent.setup()
+    const citations: CitationRecord[] = [
+      {
+        cite_id: 'kb-1',
+        kind: 'document',
+        title: 'notes.txt',
+        location: 'Page 1',
+        quote: 'Plants make food from sunlight.',
+      },
+      {
+        cite_id: 'web-1',
+        kind: 'web',
+        title: 'Photosynthesis',
+        url: 'https://example.com/photosynthesis',
+        quote: 'Plants convert light.',
+      },
+      {
+        cite_id: 'kb-2',
+        kind: 'document',
+        title: 'biology.pdf',
+        location: 'Page 4',
+        quote: 'Chlorophyll absorbs light.',
+      },
+    ]
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        messages: [
+          makeMessage('msg-user', 'user', 'Explain'),
+          makeMessage(
+            'msg-assistant',
+            'assistant',
+            'Plants make food [cite:kb-1] and use light [cite:web-1][cite:kb-2].',
+            { citations },
+          ),
+        ],
+      }),
+    )
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    const message = await screen.findByTestId('chat-message-msg-assistant')
+    expect(message).not.toHaveTextContent('[cite:')
+    const sup1 = within(message).getByTestId('citation-sup-kb-1')
+    expect(sup1).toHaveTextContent('¹')
+    const sup2 = within(message).getByTestId('citation-sup-web-1')
+    const sup3 = within(message).getByTestId('citation-sup-kb-2')
+    expect(sup2).toHaveTextContent('²')
+    expect(sup3).toHaveTextContent('³')
+    expect(sup2.closest('sup')).toBe(sup3.closest('sup'))
+    expect(sup2.closest('sup')).toHaveTextContent('²,³')
+
+    await user.click(sup1)
+    const popover = await screen.findByTestId('citation-popover')
+    expect(popover).toHaveTextContent('notes.txt')
+    expect(popover).toHaveTextContent('Document')
+    expect(popover).toHaveTextContent('Page 1')
+    expect(popover).toHaveTextContent('Plants make food from sunlight.')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByTestId('citation-popover')).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(sup1)
+
+    await user.click(sup2)
+    const webPopover = await screen.findByTestId('citation-popover')
+    expect(webPopover).toHaveTextContent('Photosynthesis')
+    expect(webPopover).toHaveTextContent('Web')
+    expect(
+      within(webPopover).getByRole('link', { name: 'Open source' }),
+    ).toHaveAttribute('href', 'https://example.com/photosynthesis')
+  })
+
+  it('shows a collapsed legacy sources disclosure for messages without markers', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        messages: [
+          makeMessage('msg-assistant', 'assistant', 'Hello world', {
+            citations: [
+              {
+                cite_id: 'kb-1',
+                kind: 'document',
+                title: 'notes.txt',
+                location: 'Page 1',
+                quote: 'A quote.',
+              },
+            ],
+          }),
+        ],
+      }),
+    )
+    renderPage()
+
+    await user.click(await screen.findByTestId('ask-button'))
+    const message = await screen.findByTestId('chat-message-msg-assistant')
+    expect(
+      within(message).queryByTestId('citation-sup-kb-1'),
+    ).not.toBeInTheDocument()
+    const sources = within(message).getByTestId('legacy-sources')
+    expect(sources).not.toHaveAttribute('open')
+    expect(sources).toHaveTextContent('Sources (1)')
+    await user.click(within(sources).getByText('Sources (1)'))
+    expect(sources).toHaveAttribute('open')
+    expect(sources).toHaveTextContent('notes.txt')
+  })
+
   it('includes selected node context in chat and lets the user clear it', async () => {
     const user = userEvent.setup()
     vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
@@ -1076,13 +1286,13 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    await user.click(screen.getByRole('tab', { name: 'Guide' }))
-    const panel = screen.getByTestId('guide-panel')
+    await user.click(screen.getByTestId('ask-button'))
+    const panel = screen.getByTestId('chat-panel')
     expect(within(panel).getByTestId('chat-context-chip')).toHaveTextContent(
       'Asking about: Light Reactions',
     )
 
-    const input = screen.getByPlaceholderText('Ask the guide about Light Reactions…')
+    const input = screen.getByPlaceholderText('Ask about Light Reactions…')
     await user.type(input, 'What happens here?')
     await user.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() =>
@@ -1114,7 +1324,7 @@ describe('WorkspacePage', () => {
           workspace_id: 'ws-1',
           type: 'session_restarted',
           message:
-            'New source added. The guide has been restarted to use it. Your map and chat history are still here.',
+            'New source added. The chat has been restarted to use it. Your map and chat history are still here.',
           created_at: '2026-12-25T00:10:00Z',
         },
       ],
@@ -1124,9 +1334,9 @@ describe('WorkspacePage', () => {
 
     const banner = await screen.findByTestId('session-reset-banner')
     expect(banner).toHaveTextContent(
-      'New source added. The guide has been restarted to use it.',
+      'New source added. The chat has been restarted to use it.',
     )
-    await user.click(screen.getByRole('tab', { name: 'Guide' }))
+    await user.click(screen.getByTestId('ask-button'))
     expect(screen.getByText('Earlier answer')).toBeInTheDocument()
 
     await user.click(within(banner).getByRole('button', { name: 'Dismiss' }))
@@ -1171,7 +1381,7 @@ describe('WorkspacePage', () => {
     vi.stubGlobal('MediaRecorder', FakeMediaRecorder)
     renderPage()
 
-    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
+    await user.click(await screen.findByTestId('ask-button'))
     await user.click(await screen.findByRole('button', { name: 'Record voice' }))
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledWith({ audio: true }))
     await user.click(
@@ -1206,7 +1416,7 @@ describe('WorkspacePage', () => {
     vi.stubGlobal('MediaRecorder', class {})
     renderPage()
 
-    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
+    await user.click(await screen.findByTestId('ask-button'))
     await user.click(await screen.findByRole('button', { name: 'Record voice' }))
     expect(
       await screen.findByText(/Microphone permission was denied/i),
@@ -1223,7 +1433,22 @@ describe('WorkspacePage', () => {
     const user = userEvent.setup()
     const snapshot = makeSnapshot('ready', {
       messages: [
-        makeMessage('msg-assistant', 'assistant', 'Hello from the tutor'),
+        makeMessage(
+          'msg-assistant',
+          'assistant',
+          'Hello from the tutor [cite:kb-1]',
+          {
+            citations: [
+              {
+                cite_id: 'kb-1',
+                kind: 'document',
+                title: 'notes.txt',
+                location: 'Page 1',
+                quote: 'Hello from the tutor.',
+              },
+            ],
+          },
+        ),
       ],
     })
     vi.mocked(getWorkspace).mockResolvedValue(snapshot)
@@ -1259,7 +1484,7 @@ describe('WorkspacePage', () => {
     })
     renderPage()
 
-    await user.click(await screen.findByRole('tab', { name: 'Guide' }))
+    await user.click(await screen.findByTestId('ask-button'))
     const message = await screen.findByTestId('chat-message-msg-assistant')
     await user.click(within(message).getByRole('button', { name: 'Listen' }))
     await waitFor(() =>
@@ -1327,7 +1552,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    const panel = screen.getByTestId('guide-panel')
+    const panel = screen.getByTestId('branch-panel')
     expect(
       within(within(panel).getByTestId('branch-explanation')).queryByRole(
         'button',
@@ -1513,8 +1738,10 @@ describe('WorkspacePage', () => {
       'data-variant',
       'center',
     )
-    expect(screen.getByRole('tab', { name: 'Branch' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Guide' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Branch' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Guide' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('ask-button'))
+    expect(screen.getByTestId('chat-sheet')).toHaveAttribute('data-open', 'true')
 
     expect(sheet).toHaveStyle({ height: '50dvh' })
     fireEvent.click(screen.getByRole('button', { name: 'Expand branch panel' }))

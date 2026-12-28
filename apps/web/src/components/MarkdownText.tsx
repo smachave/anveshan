@@ -1,24 +1,59 @@
-import type { ReactNode } from 'react'
+import { Fragment, useMemo, type ReactNode } from 'react'
+import type { CitationRecord } from '../types'
+import { getCitationNumbers, toSuperscript } from './citations'
 import { parseInlineSegments, renderLatex } from './latex'
 
 interface MarkdownTextProps {
   text: string
   className?: string
+  citations?: CitationRecord[]
+  streaming?: boolean
+  onCitationClick?: (citeIds: string[], anchor: HTMLElement) => void
+}
+
+interface InlineRenderOptions {
+  citations?: CitationRecord[]
+  citationNumbers?: Map<string, number>
+  streaming?: boolean
+  onCitationClick?: (citeIds: string[], anchor: HTMLElement) => void
 }
 
 const INLINE_PATTERN =
   /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|\[[^\]]+\]\([^)]+\))/g
 
-const TOKEN_PATTERN = /\uE000(\d+)\uE001/g
+const TOKEN_PATTERN = /\uE000(\d+)\uE001|\uE002(\d+)\uE003/g
 
-function renderInline(text: string): ReactNode[] {
+function renderInline(
+  text: string,
+  options: InlineRenderOptions = {},
+): ReactNode[] {
+  const {
+    citations = [],
+    citationNumbers = new Map<string, number>(),
+    streaming = false,
+    onCitationClick,
+  } = options
+  const citationMap = new Map<string, CitationRecord>()
+  for (const citation of citations) {
+    if (citation.cite_id) {
+      citationMap.set(citation.cite_id, citation)
+    }
+  }
+
   const segments = parseInlineSegments(text)
   const tokenNodes: ReactNode[] = []
+  const citeTokens: string[] = []
   let placeholderText = ''
 
   for (const segment of segments) {
     if (segment.type === 'text') {
       placeholderText += segment.value
+      continue
+    }
+    if (segment.type === 'cite') {
+      const index = citeTokens.length
+      citeTokens.push(segment.value)
+      placeholderText += `\uE002${index}\uE003`
       continue
     }
     const index = tokenNodes.length
@@ -46,23 +81,124 @@ function renderInline(text: string): ReactNode[] {
     placeholderText += `\uE000${index}\uE001`
   }
 
+  let key = 0
+
+  const renderCitationGroup = (ids: string[]): ReactNode => {
+    const renderableIds = ids.filter((id) => {
+      if (streaming) {
+        return citationNumbers.has(id)
+      }
+      return citationMap.has(id) && citationNumbers.has(id)
+    })
+    if (renderableIds.length === 0) {
+      return null
+    }
+    const canClick =
+      Boolean(onCitationClick) &&
+      renderableIds.some((id) => citationMap.has(id))
+    return (
+      <sup
+        key={key++}
+        className="ml-0.5 align-super text-[0.7em] font-semibold leading-none"
+      >
+        {renderableIds.map((id, index) => {
+          const number = citationNumbers.get(id) ?? index + 1
+          const resolved = citationMap.has(id)
+          return (
+            <Fragment key={`${id}-${index}`}>
+              {index > 0 && <span className="text-stone-400">,</span>}
+              {canClick && resolved ? (
+                <button
+                  type="button"
+                  data-testid={`citation-sup-${id}`}
+                  aria-label={`Source ${number}`}
+                  onClick={(event) =>
+                    onCitationClick?.(renderableIds, event.currentTarget)
+                  }
+                  className="rounded px-0.5 text-moss underline decoration-dotted underline-offset-2 hover:bg-leaf"
+                >
+                  {toSuperscript(number)}
+                </button>
+              ) : (
+                <span data-testid={`citation-sup-${id}`} className="text-moss">
+                  {toSuperscript(number)}
+                </span>
+              )}
+            </Fragment>
+          )
+        })}
+      </sup>
+    )
+  }
+
   const renderTokens = (value: string): ReactNode[] => {
-    const result: ReactNode[] = []
+    const parts: Array<
+      | { type: 'text'; value: string }
+      | { type: 'token'; index: number }
+      | { type: 'cite'; citeId: string }
+    > = []
     let lastIndex = 0
     let match: RegExpExecArray | null
     TOKEN_PATTERN.lastIndex = 0
     while ((match = TOKEN_PATTERN.exec(value)) !== null) {
       if (match.index > lastIndex) {
-        result.push(value.slice(lastIndex, match.index))
+        parts.push({ type: 'text', value: value.slice(lastIndex, match.index) })
       }
-      const node = tokenNodes[Number(match[1])]
-      if (node !== undefined) {
-        result.push(node)
+      if (match[1] !== undefined) {
+        parts.push({ type: 'token', index: Number(match[1]) })
+      } else {
+        parts.push({
+          type: 'cite',
+          citeId: citeTokens[Number(match[2])] ?? '',
+        })
       }
       lastIndex = match.index + match[0].length
     }
     if (lastIndex < value.length) {
-      result.push(value.slice(lastIndex))
+      parts.push({ type: 'text', value: value.slice(lastIndex) })
+    }
+
+    const result: ReactNode[] = []
+    let index = 0
+    while (index < parts.length) {
+      const part = parts[index]
+      if (part.type === 'text') {
+        result.push(part.value)
+        index += 1
+        continue
+      }
+      if (part.type === 'token') {
+        const node = tokenNodes[part.index]
+        if (node !== undefined) {
+          result.push(node)
+        }
+        index += 1
+        continue
+      }
+      const groupIds: string[] = [part.citeId]
+      let nextIndex = index + 1
+      while (nextIndex < parts.length) {
+        const next = parts[nextIndex]
+        if (next.type === 'text' && next.value.trim() === '') {
+          const after = parts[nextIndex + 1]
+          if (after && after.type === 'cite') {
+            groupIds.push(after.citeId)
+            nextIndex += 2
+            continue
+          }
+        }
+        if (next.type === 'cite') {
+          groupIds.push(next.citeId)
+          nextIndex += 1
+          continue
+        }
+        break
+      }
+      const groupNode = renderCitationGroup(groupIds)
+      if (groupNode !== null) {
+        result.push(groupNode)
+      }
+      index = nextIndex
     }
     return result
   }
@@ -70,7 +206,6 @@ function renderInline(text: string): ReactNode[] {
   const nodes: ReactNode[] = []
   let lastIndex = 0
   let match: RegExpExecArray | null
-  let key = 0
 
   INLINE_PATTERN.lastIndex = 0
   while ((match = INLINE_PATTERN.exec(placeholderText)) !== null) {
@@ -292,7 +427,23 @@ function parseBlocks(text: string): Block[] {
   return blocks
 }
 
-export default function MarkdownText({ text, className = '' }: MarkdownTextProps) {
+export default function MarkdownText({
+  text,
+  className = '',
+  citations,
+  streaming = false,
+  onCitationClick,
+}: MarkdownTextProps) {
+  const citationNumbers = useMemo(
+    () => getCitationNumbers(text, citations, streaming),
+    [text, citations, streaming],
+  )
+  const options: InlineRenderOptions = {
+    citations,
+    citationNumbers,
+    streaming,
+    onCitationClick,
+  }
   const blocks = parseBlocks(text)
   return (
     <div className={`space-y-2 text-sm leading-relaxed text-stone-700 ${className}`}>
@@ -316,7 +467,7 @@ export default function MarkdownText({ text, className = '' }: MarkdownTextProps
               : 'text-sm font-semibold text-ink'
           return (
             <p key={index} className={headingClass}>
-              {renderInline(block.text)}
+              {renderInline(block.text, options)}
             </p>
           )
         }
@@ -324,7 +475,7 @@ export default function MarkdownText({ text, className = '' }: MarkdownTextProps
           return (
             <ul key={index} className="list-disc space-y-1 pl-5">
               {block.items.map((item, itemIndex) => (
-                <li key={itemIndex}>{renderInline(item)}</li>
+                <li key={itemIndex}>{renderInline(item, options)}</li>
               ))}
             </ul>
           )
@@ -333,7 +484,7 @@ export default function MarkdownText({ text, className = '' }: MarkdownTextProps
           return (
             <ol key={index} className="list-decimal space-y-1 pl-5">
               {block.items.map((item, itemIndex) => (
-                <li key={itemIndex}>{renderInline(item)}</li>
+                <li key={itemIndex}>{renderInline(item, options)}</li>
               ))}
             </ol>
           )
@@ -344,11 +495,11 @@ export default function MarkdownText({ text, className = '' }: MarkdownTextProps
               key={index}
               className="border-l-2 border-stone-300 pl-3 italic text-stone-600"
             >
-              {renderInline(block.text)}
+              {renderInline(block.text, options)}
             </blockquote>
           )
         }
-        return <p key={index}>{renderInline(block.text)}</p>
+        return <p key={index}>{renderInline(block.text, options)}</p>
       })}
     </div>
   )

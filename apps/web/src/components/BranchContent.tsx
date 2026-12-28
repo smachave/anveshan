@@ -335,7 +335,7 @@ export default function BranchContent({
               htmlFor="follow-up-question"
               className="text-xs font-semibold uppercase tracking-wide text-stone-500"
             >
-              Ask about this branch
+              Expand with a question
             </label>
             <div className="mt-2 flex gap-2">
               <input
@@ -345,7 +345,7 @@ export default function BranchContent({
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 disabled={controlsDisabled}
-                placeholder={`Ask about ${selectedNode.title}…`}
+                placeholder={`Ask a follow-up about ${selectedNode.title}…`}
                 className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-ink placeholder:text-stone-400 focus:border-moss focus:outline-none focus:ring-1 focus:ring-moss disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400"
               />
               <button
@@ -353,7 +353,7 @@ export default function BranchContent({
                 disabled={controlsDisabled || !question.trim()}
                 className="rounded-lg border border-moss px-3 py-2 text-sm font-semibold text-moss transition hover:bg-leaf disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
               >
-                Ask
+                Expand
               </button>
             </div>
           </form>

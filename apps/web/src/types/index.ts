@@ -90,6 +90,25 @@ export interface CitationRecord {
   document_id?: string | null
   location?: string | null
   quote?: string | null
+  snippet?: string | null
+  file_id?: string | null
+  doc_id?: string | null
+  collection_id?: string | null
+  anchor?: string | null
+  page?: string | number | null
+  path?: string | null
+}
+
+export interface CitationResolution {
+  cite_id: string
+  kind: string
+  title: string
+  location: string | null
+  excerpt: string | null
+  excerpt_format: string | null
+  source_url: string | null
+  render_url: string | null
+  available: boolean
 }
 
 export interface MessageRecord {

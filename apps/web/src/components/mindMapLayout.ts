@@ -136,7 +136,7 @@ export function getLeafStatus(
     return 'Researching… new branches will appear here.'
   }
   if (focus.depth >= MAX_DEPTH) {
-    return 'Deepest level reached — ask a follow-up in the guide.'
+    return 'Deepest level reached — ask a follow-up in the branch panel.'
   }
   return 'No branches yet — use Explore to grow this branch.'
 }

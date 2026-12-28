@@ -1,6 +1,7 @@
 import type {
   AddDocumentResponse,
   AskDonePayload,
+  CitationResolution,
   JobEnqueuedResponse,
   TranscribeResponse,
   Workspace,
@@ -227,6 +228,16 @@ export async function streamAsk(
     throw new Error('Tutor response ended unexpectedly.')
   }
   return state.done
+}
+
+export function resolveCitation(
+  workspaceId: string,
+  messageId: string,
+  citeId: string,
+): Promise<CitationResolution> {
+  return request<CitationResolution>(
+    `/workspaces/${workspaceId}/messages/${messageId}/citations/${encodeURIComponent(citeId)}`,
+  )
 }
 
 export function transcribeAudio(
