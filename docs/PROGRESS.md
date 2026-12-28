@@ -313,6 +313,15 @@
 - Files changed: `apps/api/app/services/tutor.py`, `apps/api/app/services/citations.py`, `apps/api/app/services/citation_resolution.py` (new), `apps/api/app/services/sarvam.py`, `apps/api/app/routers/workspaces.py`, `apps/api/app/schemas/workspace.py`, `apps/api/tests/fakes.py`, `apps/api/tests/test_tutor.py`, `apps/api/tests/test_citation_resolution.py` (new), `apps/api/tests/test_sarvam_wrapper.py`, `apps/web/src/types/index.ts`, `apps/web/src/api/client.ts`, `apps/web/src/components/ChatPanel.tsx`, `apps/web/src/components/CitationPopover.tsx` (new), `apps/web/src/components/citations.ts` (new), `apps/web/src/components/MarkdownText.tsx`, `apps/web/src/components/MarkdownText.test.tsx`, `apps/web/src/components/latex.ts`, `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/components/WorkspaceTopBar.tsx`, `apps/web/src/components/mindMapLayout.ts`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `README.md`, `docs/architecture.md`, `docs/PROGRESS.md`.
 - Next: verify citation excerpt resolution against the live dev KB and tune tutor citation behavior with live answers.
 
+### 2026-12-29 — Auto-focus explored branches on click
+
+- `handleSelectNode` in `WorkspacePage` now checks the clicked node's `explored_at`; explored nodes also set `focusedNodeId` and `mapViewMode='focus'`, while unexplored nodes keep the existing select-only behavior and leave the current view (including an existing focus view) unchanged. Explored leaves still land in their parent's focus view via `getFocusView`.
+- Updated the selection-vs-focus contract in `AGENTS.md`.
+- Tests: added coverage for explored branch/leaf clicks from the whole map, explored child clicks in focus mode, and mobile focus-stack drilling; frontend 100 tests pass (`npm test`); `npm run build` passes.
+- Known issues: one full-suite run showed a flaky React Flow `onlyRenderVisibleElements` failure in an existing whole-map test before any click; a rerun passed.
+- Files changed: `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `AGENTS.md`, `docs/PROGRESS.md`.
+- Next: commit the changes.
+
 ## How to update this file
 
 At the end of each session, add:

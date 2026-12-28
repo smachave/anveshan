@@ -257,12 +257,20 @@ export default function WorkspacePage() {
     }
   }, [snapshot, focusedNodeId])
 
-  const handleSelectNode = useCallback((nodeId: string) => {
-    setSelectedNodeId(nodeId)
-    setPanelOpen(true)
-    setExpandError(null)
-    setPrefillQuestion(null)
-  }, [])
+  const handleSelectNode = useCallback(
+    (nodeId: string) => {
+      setSelectedNodeId(nodeId)
+      setPanelOpen(true)
+      setExpandError(null)
+      setPrefillQuestion(null)
+      const node = snapshot?.nodes.find((item) => item.id === nodeId)
+      if (node?.explored_at) {
+        setFocusedNodeId(nodeId)
+        setMapViewMode('focus')
+      }
+    },
+    [snapshot],
+  )
 
   const handleDrillDown = useCallback(
     (nodeId: string) => {

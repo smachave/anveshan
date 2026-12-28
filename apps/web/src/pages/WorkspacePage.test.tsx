@@ -680,6 +680,95 @@ describe('WorkspacePage', () => {
     ).toBeInTheDocument()
   })
 
+  it('focuses an explored branch when clicked from the whole map', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root')
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1')
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, sibling, child] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+
+    expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-child')).toBeInTheDocument()
+    expect(screen.queryByTestId('mindmap-node-node-root')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-parent-button')).toHaveTextContent(
+      'Parent: Photosynthesis',
+    )
+    expect(screen.getByTestId('branch-panel')).toHaveTextContent('Light Reactions')
+  })
+
+  it('focuses the parent view when clicking an explored leaf from the whole map', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root')
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1', {
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, child] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-child'))
+
+    expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'data-variant',
+      'child',
+    )
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.queryByTestId('mindmap-leaf-status')).not.toBeInTheDocument()
+  })
+
+  it('moves focus to an explored child clicked in focus mode', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1')
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, child] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Focus' }))
+    expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'data-variant',
+      'child',
+    )
+    expect(screen.getByTestId('mindmap-parent-button')).toHaveTextContent(
+      'Parent: Photosynthesis',
+    )
+    expect(screen.getByTestId('branch-panel')).toHaveTextContent('Light Reactions')
+  })
+
   it('opens the searchable workspaces sidebar from the top bar', async () => {
     const user = userEvent.setup()
     vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
@@ -1954,6 +2043,50 @@ describe('WorkspacePage', () => {
     stack.scrollTop = 200
     fireEvent.click(screen.getByTestId('branch-focus-button'))
     await waitFor(() => expect(stack.scrollTop).toBe(0))
+
+    Object.defineProperty(window, 'matchMedia', {
+      value: originalMatchMedia,
+      configurable: true,
+    })
+  })
+
+  it('drills into an explored child clicked in the mobile focus stack', async () => {
+    const originalMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+      configurable: true,
+    })
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1')
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, child] }),
+    )
+    renderPage()
+
+    await screen.findByTestId('mindmap-mobile-stack')
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
+
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-child')).toHaveAttribute(
+      'data-variant',
+      'child',
+    )
+    expect(screen.getByTestId('branch-sheet')).toHaveTextContent('Light Reactions')
 
     Object.defineProperty(window, 'matchMedia', {
       value: originalMatchMedia,
