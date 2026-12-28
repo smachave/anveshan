@@ -6,20 +6,10 @@ import { getDigestSummary } from './branchDigestHelpers'
 interface BranchDigestProps {
   node: NodeRecord
   sources: SourceRecord[]
-  expanding?: boolean
-  controlsDisabled?: boolean
-  onExplore?: (nodeId: string) => void
 }
 
-export default function BranchDigest({
-  node,
-  sources,
-  expanding = false,
-  controlsDisabled = false,
-  onExplore,
-}: BranchDigestProps) {
+export default function BranchDigest({ node, sources }: BranchDigestProps) {
   const summary = getDigestSummary(node)
-  const explored = Boolean(node.explored_at)
 
   return (
     <div className="space-y-4">
@@ -60,17 +50,6 @@ export default function BranchDigest({
         <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3 py-3 text-sm text-stone-500">
           Explanation and key points will appear here after you explore this branch.
         </div>
-      )}
-
-      {!explored && onExplore && (
-        <button
-          type="button"
-          onClick={() => onExplore(node.id)}
-          disabled={controlsDisabled}
-          className="w-full rounded-lg bg-moss px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {expanding ? 'Researching…' : 'Explore this branch'}
-        </button>
       )}
 
       {sources.length > 0 ? (

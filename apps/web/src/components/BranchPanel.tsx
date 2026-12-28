@@ -58,6 +58,10 @@ export default function BranchPanel({
   const showFocus =
     selectedNode !== null &&
     !(mapViewMode === 'focus' && focusedNodeId === selectedNode.id)
+  const showExplore = selectedNode !== null && !explored
+  const isExpandingThis =
+    selectedNode !== null && expandingNodeId === selectedNode.id
+  const controlsDisabled = actionsDisabled || Boolean(expandingNodeId)
 
   return (
     <aside
@@ -154,6 +158,17 @@ export default function BranchPanel({
               className="rounded-full border border-moss/40 bg-white px-2.5 py-1 text-xs font-semibold text-moss transition hover:bg-leaf"
             >
               Focus
+            </button>
+          )}
+          {showExplore && selectedNode && (
+            <button
+              type="button"
+              data-testid="branch-explore-button"
+              onClick={() => onExpand(selectedNode.id)}
+              disabled={controlsDisabled}
+              className="rounded-full bg-moss px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isExpandingThis ? 'Researching…' : 'Explore this branch'}
             </button>
           )}
         </div>

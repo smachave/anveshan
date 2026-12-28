@@ -257,13 +257,7 @@ export default function BranchContent({
               </div>
             )}
 
-            <BranchDigest
-              node={selectedNode}
-              sources={nodeSources}
-              expanding={isExpandingThis}
-              controlsDisabled={controlsDisabled}
-              onExplore={onExpand}
-            />
+            <BranchDigest node={selectedNode} sources={nodeSources} />
 
             <SuggestedQuestions
               questions={selectedNode.suggested_questions}
@@ -311,11 +305,7 @@ export default function BranchContent({
             </div>
 
             {rootNode && (
-              <BranchDigest
-                node={rootNode}
-                sources={rootSources}
-                controlsDisabled={controlsDisabled}
-              />
+              <BranchDigest node={rootNode} sources={rootSources} />
             )}
 
             {rootNode && rootNode.suggested_questions.length > 0 && (

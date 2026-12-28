@@ -289,6 +289,16 @@
 - Files changed: `apps/web/src/components/FocusMapView.tsx`, `apps/web/src/components/WholeMapView.tsx`, `docs/PROGRESS.md`.
 - Next: commit the changes.
 
+### 2026-12-29 — Move Explore action into the branch panel header
+
+- Moved the `Explore this branch` action out of the scrollable `BranchDigest` into the fixed header action row of `BranchPanel` (desktop) and `BranchSheet` (mobile), beside `Listen` and `Focus`, so it is visible without scrolling. It keeps the primary solid-moss pill styling, shows `Researching…` while that node expands, and stays hidden for explored nodes and the overview.
+- `BranchSheet` now keeps tabs + close on the top row and puts `Listen`, `Focus`, and `Explore this branch` in a dedicated action row below the title so all three fit on narrow screens.
+- Removed the button and its now-unused `expanding`/`controlsDisabled`/`onExplore` props from `BranchDigest`; kept the empty-state placeholder and the in-pane `Researching this branch…` banner.
+- Tests: frontend 83 tests pass (`npm test`), including header placement (not inside `branch-content-scroll`), hidden for explored nodes, `Researching…` disabled state, and mobile sheet placement; `npm run build` passes.
+- Known issues: none from this change.
+- Files changed: `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/BranchDigest.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
+- Next: commit the changes.
+
 ## How to update this file
 
 At the end of each session, add:

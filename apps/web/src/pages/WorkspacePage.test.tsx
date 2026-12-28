@@ -862,19 +862,68 @@ describe('WorkspacePage', () => {
     )
   })
 
-  it('explores a branch from the guide panel button', async () => {
+  it('explores a branch from the guide panel header button', async () => {
     const user = userEvent.setup()
     vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
     vi.mocked(expandNode).mockResolvedValue({ job_id: 'job-expand' })
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const panel = screen.getByTestId('guide-panel')
+    const scroll = within(panel).getByTestId('branch-content-scroll')
+    expect(
+      within(scroll).queryByRole('button', { name: 'Explore this branch' }),
+    ).not.toBeInTheDocument()
     await user.click(
-      screen.getByRole('button', { name: 'Explore this branch' }),
+      within(panel).getByTestId('branch-explore-button'),
     )
     await waitFor(() =>
       expect(expandNode).toHaveBeenCalledWith('ws-1', 'node-1', undefined),
     )
+  })
+
+  it('hides the header explore button for an explored branch', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const panel = screen.getByTestId('guide-panel')
+    expect(
+      within(panel).queryByTestId('branch-explore-button'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows the header explore button as researching while expanding', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root')
+    const activeJob = makeJob({
+      id: 'job-expand',
+      type: 'expand_node',
+      status: 'running',
+      payload: { node_id: 'node-1' },
+      max_attempts: 2,
+    })
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        nodes: [root, branch],
+        activeJob,
+        lastJob: activeJob,
+      }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const button = within(screen.getByTestId('guide-panel')).getByTestId(
+      'branch-explore-button',
+    )
+    expect(button).toHaveTextContent('Researching…')
+    expect(button).toBeDisabled()
   })
 
   it('explores a branch from the node Explore button', async () => {
@@ -1475,6 +1524,11 @@ describe('WorkspacePage', () => {
 
     fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
     expect(screen.getByTestId('branch-sheet')).toHaveTextContent('Light Reactions')
+    const sheetScroll = within(sheet).getByTestId('branch-content-scroll')
+    expect(
+      within(sheetScroll).queryByTestId('branch-explore-button'),
+    ).not.toBeInTheDocument()
+    expect(within(sheet).getByTestId('branch-explore-button')).toBeInTheDocument()
 
     Object.defineProperty(window, 'matchMedia', {
       value: originalMatchMedia,
