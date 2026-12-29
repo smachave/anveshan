@@ -1850,6 +1850,42 @@ describe('WorkspacePage', () => {
     await waitFor(() => expect(select).toHaveValue('hi-IN'))
   })
 
+  it('renames the workspace from the header and updates the title', async () => {
+    const user = userEvent.setup()
+    const snapshot = makeSnapshot('ready')
+    vi.mocked(getWorkspace).mockResolvedValue(snapshot)
+    vi.mocked(updateWorkspace).mockResolvedValue({
+      ...snapshot.workspace,
+      title: 'Cell Biology',
+    })
+    renderPage()
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Photosynthesis',
+      }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByTestId('rename-workspace-button'))
+    const dialog = await screen.findByTestId('rename-workspace-dialog')
+    const input = within(dialog).getByLabelText('Workspace name')
+    expect(input).toHaveValue('Photosynthesis')
+
+    await user.clear(input)
+    await user.type(input, 'Cell Biology')
+    await user.click(within(dialog).getByRole('button', { name: 'Save name' }))
+
+    await waitFor(() =>
+      expect(updateWorkspace).toHaveBeenCalledWith('ws-1', {
+        title: 'Cell Biology',
+      }),
+    )
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Cell Biology' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('rename-workspace-dialog')).not.toBeInTheDocument()
+  })
+
   it('shows the mobile focus stack and a bottom branch sheet on small screens', async () => {
     const originalMatchMedia = window.matchMedia
     Object.defineProperty(window, 'matchMedia', {

@@ -22,7 +22,7 @@ vercel.json     Vercel Services (web + api) and Daemon (worker) configuration
 
 ## Architecture summary
 
-- **Frontend:** React + Vite + TypeScript + Tailwind + `@xyflow/react`. The workspace is a full-viewport shell: `WorkspaceTopBar`, full-bleed `MindMapCanvas` with focus and whole-map views, overlay `BranchPanel` (desktop) / `BranchSheet` (mobile), `WorkspacesSidebar`, and a digest-first branch panel with streaming tutor chat and voice controls.
+- **Frontend:** React + Vite + TypeScript + Tailwind + `@xyflow/react`. `/` is a responsive library landing page with a getting-started guide and searchable workspace cards (rename and delete actions included). The workspace is a full-viewport shell: `WorkspaceTopBar`, full-bleed `MindMapCanvas` with focus and whole-map views, overlay `BranchPanel` (desktop) / `BranchSheet` (mobile), `WorkspacesSidebar`, and a digest-first branch panel with streaming tutor chat and voice controls.
 - **API:** FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2. Anonymous signed cookie auth (`anveshan_session`); every workspace query is scoped to the current user.
 - **Worker:** Postgres-backed `jobs` queue (`FOR UPDATE SKIP LOCKED`), handling `bootstrap_workspace`, `expand_node`, `add_document`, and `delete_document`. Runs locally as a process and in production as a Vercel Daemon in `sin1`.
 - **Sarvam:** Per-workspace builder (`deepseekv4.1-flash-1214`, structured `MapPatch`) and tutor (`sarvam-105b`, streaming) agents attached to the workspace knowledge base; `saaras:v4` STT and `bulbul:v4-flash` TTS.

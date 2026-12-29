@@ -12,6 +12,7 @@ import BranchSheet, { type SheetSnap } from '../components/BranchSheet'
 import ChatPanel from '../components/ChatPanel'
 import DeleteWorkspaceDialog from '../components/DeleteWorkspaceDialog'
 import MindMapCanvas, { type MapViewMode } from '../components/MindMapCanvas'
+import RenameWorkspaceDialog from '../components/RenameWorkspaceDialog'
 import StatusOverlay, { getWorkspaceProgress } from '../components/StatusOverlay'
 import WorkspaceTopBar from '../components/WorkspaceTopBar'
 import WorkspacesSidebar from '../components/WorkspacesSidebar'
@@ -64,6 +65,7 @@ export default function WorkspacePage() {
   )
   const [newNodeIds, setNewNodeIds] = useState<string[]>([])
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(
     new Set(),
@@ -528,6 +530,7 @@ export default function WorkspacePage() {
         onToggleChat={() => setChatOpen((open) => !open)}
         chatDisabled={!hasMap}
         onManageSources={() => setSourcesOpen(true)}
+        onRename={() => setRenameOpen(true)}
         onDelete={() => setDeleteOpen(true)}
         deleteDisabled={Boolean(active_job)}
       />
@@ -644,7 +647,6 @@ export default function WorkspacePage() {
           ))}
 
         <WorkspacesSidebar
-          mode="overlay"
           open={sidebarOpen}
           activeWorkspaceId={workspace.id}
           onClose={() => setSidebarOpen(false)}
@@ -660,6 +662,22 @@ export default function WorkspacePage() {
         open={sourcesOpen}
         onClose={() => setSourcesOpen(false)}
         onChanged={() => setReloadKey((key) => key + 1)}
+      />
+
+      <RenameWorkspaceDialog
+        workspace={renameOpen ? workspace : null}
+        onClose={() => setRenameOpen(false)}
+        onRenamed={(updated) => {
+          setSnapshot((previous) =>
+            previous
+              ? {
+                  ...previous,
+                  workspace: { ...previous.workspace, ...updated },
+                }
+              : previous,
+          )
+          setRenameOpen(false)
+        }}
       />
 
       <DeleteWorkspaceDialog
