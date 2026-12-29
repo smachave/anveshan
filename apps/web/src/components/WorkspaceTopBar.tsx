@@ -16,9 +16,6 @@ interface WorkspaceTopBarProps {
   onToggleChat?: () => void
   chatDisabled?: boolean
   onManageSources?: () => void
-  onRecap?: () => void
-  recapDisabled?: boolean
-  recapLoading?: boolean
   onDelete?: () => void
   deleteDisabled?: boolean
 }
@@ -36,21 +33,11 @@ export default function WorkspaceTopBar({
   onToggleChat,
   chatDisabled = false,
   onManageSources,
-  onRecap,
-  recapDisabled = false,
-  recapLoading = false,
   onDelete,
   deleteDisabled = false,
 }: WorkspaceTopBarProps) {
   const explored = nodes.filter((node) => Boolean(node.explored_at)).length
   const total = nodes.length
-  const recapUnavailable = recapDisabled || explored === 0 || !onRecap
-  const recapTitle =
-    explored === 0
-      ? 'Explore a branch first to create a recap'
-      : recapDisabled
-        ? 'Wait for the current job to finish'
-        : 'Create a recap of the branches you have explored'
 
   return (
     <header className="relative z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white/90 px-3 backdrop-blur">
@@ -167,16 +154,6 @@ export default function WorkspaceTopBar({
           >
             {sourceCount}
           </span>
-        </button>
-        <button
-          type="button"
-          onClick={onRecap}
-          disabled={recapUnavailable || recapLoading}
-          title={recapTitle}
-          data-testid="recap-button"
-          className="shrink-0 whitespace-nowrap rounded-lg border border-moss/40 bg-white px-2.5 py-1.5 text-xs font-semibold text-moss transition hover:bg-leaf disabled:cursor-not-allowed disabled:border-stone-200 disabled:text-stone-400"
-        >
-          {recapLoading ? 'Creating recap…' : 'Recap'}
         </button>
         <button
           type="button"

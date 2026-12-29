@@ -33,7 +33,6 @@ export default function BranchPanel({
   onRetryExpansion,
   prefillQuestion = null,
   onPrefillQuestion,
-  recap = null,
 }: BranchPanelProps) {
   const rootNode = nodes.find((node) => node.depth === 0) ?? null
   const activeNode = selectedNode ?? rootNode
@@ -145,7 +144,6 @@ export default function BranchPanel({
         onRetryExpansion={onRetryExpansion}
         prefillQuestion={prefillQuestion}
         onPrefillQuestion={onPrefillQuestion}
-        recap={recap}
       />
     </aside>
   )

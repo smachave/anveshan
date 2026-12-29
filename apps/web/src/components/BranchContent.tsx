@@ -6,15 +6,9 @@ import {
   type FormEvent,
 } from 'react'
 import { LANGUAGE_BY_CODE, MODE_LABELS } from '../constants/languages'
-import type {
-  NodeRecord,
-  RecapRecord,
-  SourceRecord,
-  Workspace,
-} from '../types'
+import type { NodeRecord, SourceRecord, Workspace } from '../types'
 import BranchDigest from './BranchDigest'
-import MarkdownText, { InlineText } from './MarkdownText'
-import SpeakerButton from './SpeakerButton'
+import { InlineText } from './MarkdownText'
 
 export interface QuestionPrefill {
   nodeId: string
@@ -35,59 +29,9 @@ export interface BranchContentProps {
   onRetryExpansion?: () => void
   prefillQuestion?: QuestionPrefill | null
   onPrefillQuestion?: (nodeId: string, question: string) => void
-  recap?: RecapRecord | null
 }
 
 const MAX_DEPTH = 5
-
-export function RecapDisclosure({
-  recap,
-  workspace,
-}: {
-  recap: RecapRecord
-  workspace: Workspace
-}) {
-  return (
-    <details
-      data-testid="recap-card"
-      className="rounded-xl border border-leaf bg-leaf/30 px-3 py-2"
-    >
-      <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-moss">
-        Recap
-      </summary>
-      <div className="mt-2">
-        <div className="flex items-center justify-end gap-2">
-          <SpeakerButton
-            text={recap.content}
-            languageCode={workspace.language_code}
-            speaker={workspace.tts_speaker}
-            workspaceId={workspace.id}
-          />
-        </div>
-        <div className="mt-2 text-sm leading-relaxed text-stone-700">
-          <MarkdownText text={recap.summary} />
-        </div>
-        {recap.recall_questions.length > 0 && (
-          <details
-            className="mt-3 rounded-lg border border-stone-200 bg-white/70 px-3 py-2"
-            data-testid="recap-questions"
-          >
-            <summary className="cursor-pointer text-xs font-semibold text-stone-700">
-              Recall questions ({recap.recall_questions.length})
-            </summary>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-stone-700">
-              {recap.recall_questions.map((question, index) => (
-                <li key={`${index}-${question}`}>
-                  <InlineText text={question} />
-                </li>
-              ))}
-            </ol>
-          </details>
-        )}
-      </div>
-    </details>
-  )
-}
 
 export function SuggestedQuestions({
   questions,
@@ -137,7 +81,6 @@ export default function BranchContent({
   onRetryExpansion,
   prefillQuestion = null,
   onPrefillQuestion,
-  recap = null,
 }: BranchContentProps) {
   const [question, setQuestion] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -283,8 +226,6 @@ export default function BranchContent({
             >
               ← Back to workspace overview
             </button>
-
-            {recap && <RecapDisclosure recap={recap} workspace={workspace} />}
           </div>
         ) : (
           <div className="space-y-4">
@@ -331,8 +272,6 @@ export default function BranchContent({
               and inline citations. Click the background to return to this
               overview.
             </p>
-
-            {recap && <RecapDisclosure recap={recap} workspace={workspace} />}
           </div>
         )}
       </div>

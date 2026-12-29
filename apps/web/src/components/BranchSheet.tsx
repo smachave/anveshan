@@ -44,7 +44,6 @@ export default function BranchSheet({
   onRetryExpansion,
   prefillQuestion = null,
   onPrefillQuestion,
-  recap = null,
 }: BranchSheetProps) {
   const rootNode = nodes.find((node) => node.depth === 0) ?? null
   const activeNode = selectedNode ?? rootNode
@@ -176,7 +175,6 @@ export default function BranchSheet({
           onRetryExpansion={onRetryExpansion}
           prefillQuestion={prefillQuestion}
           onPrefillQuestion={onPrefillQuestion}
-          recap={recap}
         />
       </div>
     </div>

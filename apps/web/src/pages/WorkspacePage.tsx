@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   expandNode,
   getWorkspace,
-  requestRecap,
   retryWorkspace,
   updateWorkspace,
 } from '../api/client'
@@ -69,8 +68,6 @@ export default function WorkspacePage() {
   const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(
     new Set(),
   )
-  const [recapSubmitting, setRecapSubmitting] = useState(false)
-  const [recapError, setRecapError] = useState<string | null>(null)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   const initializedRef = useRef(false)
@@ -396,24 +393,6 @@ export default function WorkspacePage() {
     }
   }
 
-  async function handleRecap() {
-    if (!id) {
-      return
-    }
-    setRecapError(null)
-    setRecapSubmitting(true)
-    try {
-      await requestRecap(id)
-      setReloadKey((key) => key + 1)
-    } catch (err) {
-      setRecapError(
-        err instanceof Error ? err.message : 'Could not create recap.',
-      )
-    } finally {
-      setRecapSubmitting(false)
-    }
-  }
-
   if (loading && !snapshot) {
     return (
       <div className="flex h-[100dvh] items-center justify-center">
@@ -459,13 +438,11 @@ export default function WorkspacePage() {
     active_job,
     last_job,
     notices,
-    recap,
   } = snapshot
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
   const isPolling = POLLING_STATUSES.includes(workspace.status)
   const addingDocument = active_job?.type === 'add_document'
-  const creatingRecap = active_job?.type === 'recap'
-  const showProgress = isPolling || Boolean(addingDocument) || creatingRecap
+  const showProgress = isPolling || Boolean(addingDocument)
   const progress = getWorkspaceProgress(workspace, active_job, isPolling)
   const sessionRestartNotice =
     notices.find(
@@ -497,22 +474,6 @@ export default function WorkspacePage() {
     (failedExpandJob
       ? failedExpandJob.error_message ?? 'Could not expand this branch.'
       : null)
-  const failedRecapJob =
-    last_job && last_job.type === 'recap' && last_job.status === 'failed'
-      ? last_job
-      : null
-  const recapFailure =
-    recapError ??
-    (failedRecapJob
-      ? failedRecapJob.error_message ?? 'Could not create recap.'
-      : null)
-  const exploredCount = nodes.filter((node) => Boolean(node.explored_at)).length
-  const recapDisabled =
-    workspace.status !== 'ready' ||
-    Boolean(active_job) ||
-    recapSubmitting ||
-    exploredCount === 0
-  const recapLoading = recapSubmitting || creatingRecap
   const panelInset =
     isDesktop && (chatOpen || panelOpen) ? PANEL_WIDTH + 24 : 0
   const hasMap = workspace.status === 'ready' && nodes.length > 0
@@ -550,7 +511,6 @@ export default function WorkspacePage() {
     onRetryExpansion: handleRetryExpansion,
     prefillQuestion,
     onPrefillQuestion: handlePrefillQuestion,
-    recap,
   }
 
   return (
@@ -568,9 +528,6 @@ export default function WorkspacePage() {
         onToggleChat={() => setChatOpen((open) => !open)}
         chatDisabled={!hasMap}
         onManageSources={() => setSourcesOpen(true)}
-        onRecap={() => void handleRecap()}
-        recapDisabled={recapDisabled}
-        recapLoading={recapLoading}
         onDelete={() => setDeleteOpen(true)}
         deleteDisabled={Boolean(active_job)}
       />
@@ -606,10 +563,6 @@ export default function WorkspacePage() {
           onDismissSessionRestart={handleDismissSessionRestart}
           error={error}
           onRetryError={() => setReloadKey((key) => key + 1)}
-          recapFailure={recapFailure}
-          onRetryRecap={() => void handleRecap()}
-          recapDisabled={recapDisabled}
-          recapLoading={recapLoading}
           retrying={retrying}
           retryError={retryError}
           onRetryWorkspace={() => void handleRetry()}

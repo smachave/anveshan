@@ -67,17 +67,10 @@ export function getWorkspaceProgress(
   isPolling: boolean,
 ): { title: string; detail: string } {
   const addingDocument = activeJob?.type === 'add_document'
-  const creatingRecap = activeJob?.type === 'recap'
   if (addingDocument && !isPolling) {
     return {
       title: 'Adding your source…',
       detail: 'Uploading and indexing the document for future questions.',
-    }
-  }
-  if (creatingRecap && !isPolling) {
-    return {
-      title: 'Creating your recap…',
-      detail: 'Summarizing explored branches and writing recall questions.',
     }
   }
   return progressMessage(workspace)
@@ -94,10 +87,6 @@ interface StatusOverlayProps {
   onDismissSessionRestart: (eventId: string) => void
   error: string | null
   onRetryError: () => void
-  recapFailure: string | null
-  onRetryRecap: () => void
-  recapDisabled: boolean
-  recapLoading: boolean
   retrying: boolean
   retryError: string | null
   onRetryWorkspace: () => void
@@ -114,10 +103,6 @@ export default function StatusOverlay({
   onDismissSessionRestart,
   error,
   onRetryError,
-  recapFailure,
-  onRetryRecap,
-  recapDisabled,
-  recapLoading,
   retrying,
   retryError,
   onRetryWorkspace,
@@ -156,24 +141,6 @@ export default function StatusOverlay({
               className="shrink-0 font-semibold underline"
             >
               Try again
-            </button>
-          </section>
-        )}
-
-        {recapFailure && (
-          <section
-            role="alert"
-            data-testid="recap-error"
-            className="pointer-events-auto flex w-full max-w-xl items-start justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-sm"
-          >
-            <p>{recapFailure}</p>
-            <button
-              type="button"
-              onClick={onRetryRecap}
-              disabled={recapDisabled || recapLoading}
-              className="shrink-0 font-semibold underline disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              Retry
             </button>
           </section>
         )}
