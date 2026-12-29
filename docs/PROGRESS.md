@@ -403,6 +403,16 @@
 - Files changed: `apps/web/src/components/icons.tsx` (new), `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/MapToolbar.tsx`, `apps/web/src/components/SpeakerButton.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `AGENTS.md`, `docs/PROGRESS.md`.
 - Next: commit the changes.
 
+### 2026-12-29 — 2-minute Playwright demo video
+
+- Added `demo/`: a reproducible capture pipeline (`record.mjs`, `preseed.mjs`) plus voiceover (`make-voice.mjs`), original music (`make-music.py`), captions (`make-subs.mjs`), chapter-label overlays (`overlays/make-labels.mjs`), outro page, and `build.mjs`.
+- Recorded real interactions against the live app with Playwright Chromium at 1920×1080: fresh workspace creation via the UI (Both mode, uploaded notes, real provisioning status), whole-map zoom, Active recall focus/digest, live testing-effect branch expansion, Ask streaming with inline citations and source popover, Listen/Stop audio, Sources modal, and library sidebar. Injected a visible cursor, click ripples, and focus rings into the page for legibility.
+- Produced `demo/anveshan-demo.mp4` (2:00, 1920×1080, 30 fps, H.264/AAC, about −16 LUFS), `demo/anveshan-demo.srt`, and `demo/anveshan-demo-thumbnail.jpg`. Added `demo/README.md` with rebuild instructions.
+- Decisions: keep all product frames as real live-app capture (no mock UI or AI-generated screens); time-compress the real map-building and branch-research waits with fades; use `edge-tts` (`en-IN-NeerjaExpressiveNeural`) for voiceover and a synthesized ambient pad at low volume; bundle Noto Sans for captions/labels; keep raw takes, session cookies, and audio intermediates gitignored. Temporary recording workspaces are isolated by anonymous cookies.
+- Known issues: live document-citation resolution still returns “Excerpt unavailable for this source” in the citation popover; the demo shows the citation linkage and source metadata rather than a resolved excerpt. Recording uses a hardcoded local Chromium 1259 path unless `CHROME_PATH` is set.
+- Files changed: `demo/**` (new), `docs/PROGRESS.md`.
+- Next: review the video, then commit; optional follow-up is a vertical 9:16 cut.
+
 ## How to update this file
 
 At the end of each session, add:

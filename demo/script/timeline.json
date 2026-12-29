@@ -1,0 +1,15 @@
+{
+  "total": 120.0,
+  "fps": 30,
+  "segments": [
+    { "id": "01-hook", "start": 0.0, "duration": 8.6, "voStart": 0.25, "label": "01" },
+    { "id": "02-how", "start": 8.6, "duration": 9.8, "voStart": 0.15, "label": "02" },
+    { "id": "03-create", "start": 18.4, "duration": 17.0, "voStart": 0.2, "label": "03" },
+    { "id": "04-map", "start": 35.4, "duration": 13.8, "voStart": 0.15, "label": "04" },
+    { "id": "05-digest", "start": 49.2, "duration": 14.0, "voStart": 0.3, "label": "05" },
+    { "id": "06-explore", "start": 63.2, "duration": 16.8, "voStart": 0.3, "label": "06" },
+    { "id": "07-ask", "start": 80.0, "duration": 20.0, "voStart": 0.25, "label": "07" },
+    { "id": "08-listen", "start": 100.0, "duration": 10.0, "voStart": 0.25, "label": "08" },
+    { "id": "09-outro", "start": 110.0, "duration": 10.0, "voStart": 0.1, "label": null }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "voice": "en-IN-NeerjaExpressiveNeural",
+  "rate": "+4%",
+  "segments": [
+    {
+      "id": "01-hook",
+      "text": "Reading a book isn't the same as remembering it. Anveshan turns what you read into a map you can actually explore."
+    },
+    {
+      "id": "02-how",
+      "text": "Start with a document, a concept, or both. Pick a language, and Anveshan builds a learning map grounded in your sources."
+    },
+    {
+      "id": "03-create",
+      "text": "Upload your notes or a PDF, add the question you want to answer, and choose how Anveshan should research it. Then watch your first map take shape. You can learn in English, Hindi, Tamil, or eight other languages."
+    },
+    {
+      "id": "04-map",
+      "text": "Here's your learning map. The big idea sits at the center, key branches fan out around it, and every node is backed by sources. Zoom in, then select a branch to focus."
+    },
+    {
+      "id": "05-digest",
+      "text": "Select any branch to focus on it. The panel opens with a short digest, the key points, and the full explanation. Inline citations let you inspect where each idea comes from."
+    },
+    {
+      "id": "06-explore",
+      "text": "Want to go deeper? Choose a branch you haven't explored yet, and select Explore this branch. Anveshan researches the topic and grows the map with new sub-topics, new explanations, and new sources, one branch at a time."
+    },
+    {
+      "id": "07-ask",
+      "text": "Still have a question? Open Ask. The tutor answers from your documents and the web, streaming its response with inline citations. Click a citation to see the source behind the claim, or ask by voice."
+    },
+    {
+      "id": "08-listen",
+      "text": "Listen to a digest in your language, add or remove sources as your understanding grows, and keep every workspace organized in your library."
+    },
+    {
+      "id": "09-outro",
+      "text": "Anveshan. Read more. Remember more. Try it today at anveshan-livid dot vercel dot app."
+    }
+  ]
+}

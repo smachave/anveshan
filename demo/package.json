@@ -1,0 +1,14 @@
+{
+  "name": "anveshan-demo-video",
+  "private": true,
+  "type": "module",
+  "description": "Playwright capture and editing pipeline for the Anveshan demo video",
+  "scripts": {
+    "preseed": "node preseed.mjs",
+    "record": "node record.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.66.1"
+  }
+}
