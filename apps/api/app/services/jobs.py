@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 JobHandler = Callable[[Session, Job, SarvamService, Storage], dict[str, Any]]
 
 # Job types whose failure should not put the whole workspace into the error state.
-NON_FATAL_JOB_TYPES = {"expand_node", "add_document", "delete_document", "recap"}
+NON_FATAL_JOB_TYPES = {"expand_node", "add_document", "delete_document"}
 
 
 class UnrecoverableJobError(RuntimeError):
@@ -118,8 +118,6 @@ def execute_job(
                                 message = f"Could not add document: {str(exc)[:500]}"
                             elif job.type == "delete_document":
                                 message = f"Could not remove document: {str(exc)[:500]}"
-                            elif job.type == "recap":
-                                message = f"Could not create recap: {str(exc)[:500]}"
                             else:
                                 message = f"Job failed: {str(exc)[:500]}"
                             db.add(

@@ -14,7 +14,6 @@ from app.services.documents import add_document, delete_document
 from app.services.expansion import expand_node
 from app.services.jobs import JobHandler, claim_next_job, execute_job
 from app.services.provisioning import bootstrap_workspace
-from app.services.recap import recap_workspace
 from app.services.sarvam import SarvamService
 from app.services.storage import Storage, make_storage
 
@@ -27,7 +26,6 @@ def default_handlers() -> Mapping[str, JobHandler]:
         "expand_node": expand_node,
         "add_document": add_document,
         "delete_document": delete_document,
-        "recap": recap_workspace,
     }
 
 
