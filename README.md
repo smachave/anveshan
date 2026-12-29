@@ -126,6 +126,7 @@ CI runs the same suites on every pull request and push to `master`: API tests ag
 | `POST` | `/api/workspaces/{id}/retry` | Re-enqueue `bootstrap_workspace` for an `error` or legacy `provisioned` workspace |
 | `DELETE` | `/api/workspaces/{id}` | Delete Sarvam resources, stored files, and DB rows; `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/documents` | Add a document (multipart `file`); enqueue `add_document`; `202 {job_id, session_will_restart}` |
+| `DELETE` | `/api/workspaces/{id}/documents/{document_id}` | Remove a document from the KB; enqueue `delete_document`; `202 {job_id}`, `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/expand` | Enqueue `expand_node` (`{node_id, question?}`); `202 {job_id}`, `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/recap` | Enqueue `recap` for explored branches; `202 {job_id}`, `400` if nothing explored, `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/ask` | Stream tutor SSE (`{message, node_id?}`); `409` if a job is active |

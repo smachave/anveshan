@@ -320,3 +320,58 @@ def add_document(
         "sarvam_file_id": document.sarvam_file_id,
         "tutor_session_id": new_session.session_id,
     }
+
+
+def delete_document(
+    db: Session,
+    job: Job,
+    sarvam: SarvamService,
+    storage: Storage,
+) -> dict[str, Any]:
+    """Remove a document from the workspace KB without rebuilding the map."""
+    if job.workspace_id is None:
+        raise UnrecoverableJobError("delete_document job has no workspace_id")
+    workspace = db.get(Workspace, job.workspace_id)
+    if workspace is None:
+        raise UnrecoverableJobError("Workspace not found")
+
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    try:
+        document_id = uuid.UUID(str(payload.get("document_id")))
+    except (TypeError, ValueError) as exc:
+        raise UnrecoverableJobError(
+            "delete_document job has an invalid document_id"
+        ) from exc
+
+    document = db.get(Document, document_id)
+    if document is None:
+        return {"document_id": str(document_id), "deleted": False}
+    if document.workspace_id != workspace.id:
+        raise UnrecoverableJobError("Document not found in workspace")
+
+    if document.sarvam_file_id and workspace.kb_id:
+        sarvam.delete_document(workspace.kb_id, document.sarvam_file_id)
+
+    filename = document.filename
+    storage_key = document.storage_key
+    db.delete(document)
+    _add_event(
+        db,
+        workspace.id,
+        "source_deleted",
+        f"Removed {filename} from the knowledge base",
+    )
+    workspace.updated_at = utcnow()
+    db.commit()
+
+    if storage_key:
+        try:
+            storage.delete(storage_key)
+        except Exception as exc:  # noqa: BLE001 - cleanup is best-effort
+            logger.warning(
+                "Failed to delete stored file %s for document %s: %s",
+                storage_key,
+                document_id,
+                exc,
+            )
+    return {"document_id": str(document_id), "deleted": True}

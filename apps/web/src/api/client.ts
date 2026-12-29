@@ -122,6 +122,16 @@ export function addDocument(
   })
 }
 
+export function deleteDocument(
+  workspaceId: string,
+  documentId: string,
+): Promise<JobEnqueuedResponse> {
+  return request<JobEnqueuedResponse>(
+    `/workspaces/${workspaceId}/documents/${documentId}`,
+    { method: 'DELETE' },
+  )
+}
+
 export interface AskStreamHandlers {
   onDelta?: (text: string) => void
   signal?: AbortSignal

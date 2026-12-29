@@ -565,6 +565,60 @@ def add_document(
         raise
 
 
+@router.delete(
+    "/{workspace_id}/documents/{document_id}",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobEnqueuedResponse,
+)
+def delete_document(
+    workspace_id: str,
+    document_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> JobEnqueuedResponse:
+    workspace = get_owned_workspace(db, user, workspace_id)
+    try:
+        document_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found in workspace",
+        ) from None
+    document = db.get(Document, document_uuid)
+    if document is None or document.workspace_id != workspace.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found in workspace",
+        )
+    if workspace.status != "ready":
+        raise _bad_request("Workspace must be ready before removing documents")
+    active_job = _active_job_for(db, workspace.id)
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An active job is already running for this workspace ({active_job.id})",
+        )
+
+    try:
+        job = enqueue_job(
+            db,
+            job_type="delete_document",
+            workspace_id=workspace.id,
+            payload={"document_id": str(document.id)},
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        active_job = _active_job_for(db, workspace.id)
+        detail = "An active job is already running for this workspace"
+        if active_job is not None:
+            detail += f" ({active_job.id})"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=detail
+        ) from None
+    return JobEnqueuedResponse(job_id=job.id)
+
+
 @router.post(
     "/{workspace_id}/expand",
     status_code=status.HTTP_202_ACCEPTED,

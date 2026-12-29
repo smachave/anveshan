@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
+from sarvam_managed_agents import NotFoundError
 
 from app.schemas.map import MapPatch
 from app.services.sarvam import (
@@ -48,11 +49,18 @@ def test_agent_specs_match_plan():
 class _FakeFiles:
     def __init__(self):
         self.markdown_calls = []
+        self.delete_calls = []
+        self.delete_error = None
         self.parsed_url = "https://signed.example/parsed.md"
 
     def markdown(self, collection_id, file_id):
         self.markdown_calls.append((collection_id, file_id))
         return SimpleNamespace(url=self.parsed_url)
+
+    def delete(self, collection_id, file_id):
+        self.delete_calls.append((collection_id, file_id))
+        if self.delete_error is not None:
+            raise self.delete_error
 
 
 class _FakeCitations:
@@ -200,6 +208,14 @@ def test_sarvam_service_delegates_to_clients():
     assert managed.knowledge_bases.created == [("kb", "desc")]
     service.delete_knowledge_base("kb-fake")
     assert managed.knowledge_bases.deleted == ["kb-fake"]
+    service.delete_document("kb-fake", "file-fake")
+    assert managed.knowledge_bases.files.delete_calls == [("kb-fake", "file-fake")]
+    managed.knowledge_bases.files.delete_error = NotFoundError("already gone")
+    service.delete_document("kb-fake", "file-fake")
+    managed.knowledge_bases.files.delete_error = RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"):
+        service.delete_document("kb-fake", "file-fake")
+    managed.knowledge_bases.files.delete_error = None
 
     spec = build_tutor_spec("anveshan-tutor-x", kb_id=None, web_search=False)
     result = service.apply_agent(spec, publish_bindings=True)

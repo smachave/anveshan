@@ -7,7 +7,7 @@ import {
   retryWorkspace,
   updateWorkspace,
 } from '../api/client'
-import AddSourceModal from '../components/AddSourceModal'
+import SourcesModal from '../components/SourcesModal'
 import BranchPanel, { type QuestionPrefill } from '../components/BranchPanel'
 import BranchSheet, { type SheetSnap } from '../components/BranchSheet'
 import ChatPanel from '../components/ChatPanel'
@@ -64,7 +64,7 @@ export default function WorkspacePage() {
     null,
   )
   const [newNodeIds, setNewNodeIds] = useState<string[]>([])
-  const [addSourceOpen, setAddSourceOpen] = useState(false)
+  const [sourcesOpen, setSourcesOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(
     new Set(),
@@ -558,8 +558,7 @@ export default function WorkspacePage() {
       <WorkspaceTopBar
         workspace={workspace}
         nodes={nodes}
-        documents={documents}
-        notices={visibleNotices}
+        sourceCount={documents.length}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         onLanguageChange={(code) => void handleLanguageChange(code)}
@@ -568,8 +567,7 @@ export default function WorkspacePage() {
         chatOpen={chatOpen}
         onToggleChat={() => setChatOpen((open) => !open)}
         chatDisabled={!hasMap}
-        onAddSource={() => setAddSourceOpen(true)}
-        addSourceDisabled={workspace.status !== 'ready' || Boolean(active_job)}
+        onManageSources={() => setSourcesOpen(true)}
         onRecap={() => void handleRecap()}
         recapDisabled={recapDisabled}
         recapLoading={recapLoading}
@@ -700,14 +698,15 @@ export default function WorkspacePage() {
         />
       </div>
 
-      <AddSourceModal
+      <SourcesModal
         workspaceId={workspace.id}
-        open={addSourceOpen}
-        onClose={() => setAddSourceOpen(false)}
-        onUploaded={() => {
-          setAddSourceOpen(false)
-          setReloadKey((key) => key + 1)
-        }}
+        workspaceStatus={workspace.status}
+        documents={documents}
+        notices={visibleNotices}
+        activeJob={active_job}
+        open={sourcesOpen}
+        onClose={() => setSourcesOpen(false)}
+        onChanged={() => setReloadKey((key) => key + 1)}
       />
 
       <DeleteWorkspaceDialog

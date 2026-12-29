@@ -244,7 +244,7 @@ Partial unique index: one `active` tutor session per workspace.
 ### `jobs`
 
 - `id`, `workspace_id` nullable → `workspaces.id`
-- `type`: `bootstrap_workspace` | `add_document` | `expand_node` | `recap`
+- `type`: `bootstrap_workspace` | `add_document` | `delete_document` | `expand_node` | `recap`
 - `status`: `queued` | `running` | `done` | `failed`
 - `payload` JSONB, `result` JSONB nullable
 - `error_message` nullable
@@ -257,7 +257,7 @@ Partial unique index: one active (`queued` or `running`) job per workspace.
 ### `workspace_events`
 
 - `id`, `workspace_id` → `workspaces.id`
-- `type`: `source_added` | `session_restarted` | `agent_version_changed` | `info`
+- `type`: `source_added` | `source_deleted` | `session_restarted` | `agent_version_changed` | `info`
 - `message`, `created_at`
 
 ### `map_events`
@@ -271,6 +271,8 @@ Partial unique index: one active (`queued` or `running`) job per workspace.
 ### Knowledge base file-add behavior
 
 Adding a file to an already-attached KB does not change either agent's live version or reset the tutor session. The same session sees the new file once it is `ready` (~2.7s for a small TXT in the live spike). Adding a document to an existing KB therefore uploads to the same KB without restarting the tutor session. Adding the first document to a web-only workspace creates/attaches a KB, redeploys the agents, switches the workspace to `hybrid`, and restarts the tutor session with a seeded summary and a `session_restarted` notice.
+
+Removing a document enqueues a non-fatal `delete_document` job. The worker deletes the Sarvam KB file (treating an already-missing file as success), removes the `documents` row, cleans up any staged file, and adds a `source_deleted` notice. Existing map nodes, messages, and `sources` rows are kept; `sources.document_id` is set to null by the FK while stored titles and quotes remain. The workspace mode, KB, agents, and tutor session are unchanged. If KB deletion fails, the document row remains and a failure notice is added; the workspace stays `ready`.
 
 ### Citations
 

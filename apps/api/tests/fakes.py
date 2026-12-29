@@ -80,6 +80,7 @@ class FakeSarvamService:
         self.file_counter = 0
         self.agents_by_name: dict[str, str] = {}
         self.fail_upload: Exception | None = None
+        self.fail_delete_document: Exception | None = None
         self.fail_apply: Exception | None = None
         self.parsed_markdown: str = (
             "# Notes\n\nAnveshan test notes. Second sentence.\n\n"
@@ -123,6 +124,13 @@ class FakeSarvamService:
 
     def delete_knowledge_base(self, kb_id: str) -> None:
         self.calls.append(("delete_knowledge_base", {"kb_id": kb_id}))
+
+    def delete_document(self, kb_id: str, file_id: str) -> None:
+        self.calls.append(
+            ("delete_document", {"kb_id": kb_id, "file_id": file_id})
+        )
+        if self.fail_delete_document is not None:
+            raise self.fail_delete_document
 
     def upload_document(
         self,

@@ -13,6 +13,7 @@ from sarvam_managed_agents import (
     DocumentInfo,
     Limits,
     ModelSettings,
+    NotFoundError,
     Reasoning,
     SarvamManagedAgents,
     WebSearchTool,
@@ -185,6 +186,12 @@ class SarvamService:
 
     def delete_knowledge_base(self, kb_id: str) -> None:
         self.client.knowledge_bases.delete(kb_id)
+
+    def delete_document(self, kb_id: str, file_id: str) -> None:
+        try:
+            self.client.knowledge_bases.files.delete(kb_id, file_id)
+        except NotFoundError:
+            logger.info("KB file %s was already removed from %s", file_id, kb_id)
 
     def upload_document(
         self,

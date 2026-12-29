@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addDocument,
+  deleteDocument,
   deleteWorkspace,
   expandNode,
   getWorkspace,
@@ -37,6 +38,7 @@ vi.mock('../api/client', () => ({
   expandNode: vi.fn(),
   requestRecap: vi.fn(),
   addDocument: vi.fn(),
+  deleteDocument: vi.fn(),
   streamAsk: vi.fn(),
   resolveCitation: vi.fn(),
   transcribeAudio: vi.fn(),
@@ -233,6 +235,7 @@ describe('WorkspacePage', () => {
     vi.mocked(expandNode).mockReset()
     vi.mocked(requestRecap).mockReset()
     vi.mocked(addDocument).mockReset()
+    vi.mocked(deleteDocument).mockReset()
     vi.mocked(streamAsk).mockReset()
     vi.mocked(resolveCitation).mockReset()
     vi.mocked(transcribeAudio).mockReset()
@@ -2101,7 +2104,7 @@ describe('WorkspacePage', () => {
     })
   })
 
-  it('opens the add source modal and uploads a document', async () => {
+  it('opens the sources modal from the top bar and uploads a document', async () => {
     const user = userEvent.setup()
     vi.mocked(getWorkspace).mockResolvedValue(makeSnapshot('ready'))
     vi.mocked(addDocument).mockResolvedValue({
@@ -2110,8 +2113,10 @@ describe('WorkspacePage', () => {
     })
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: 'Add source' }))
-    const dialog = await screen.findByTestId('add-source-modal')
+    await user.click(await screen.findByTestId('sources-button'))
+    const dialog = await screen.findByTestId('sources-modal')
+    expect(screen.queryByRole('button', { name: 'Add source' })).toBeNull()
+    expect(screen.queryByTestId('workspace-menu')).toBeNull()
     const file = new File(['Extra notes'], 'extra.txt', { type: 'text/plain' })
     await user.upload(
       within(dialog).getByLabelText('Choose a document'),
@@ -2124,9 +2129,7 @@ describe('WorkspacePage', () => {
     await waitFor(() =>
       expect(addDocument).toHaveBeenCalledWith('ws-1', expect.any(File)),
     )
-    await waitFor(() =>
-      expect(screen.queryByTestId('add-source-modal')).not.toBeInTheDocument(),
-    )
+    expect(await screen.findByTestId('sources-modal')).toBeInTheDocument()
   })
 
   it('deletes the workspace and returns to the library', async () => {
@@ -2152,7 +2155,7 @@ describe('WorkspacePage', () => {
     expect(await screen.findByTestId('delete-workspace-button')).toBeDisabled()
   })
 
-  it('opens the workspace menu with documents and notices outside the clipped toolbar', async () => {
+  it('shows the source count and opens documents and notices in the sources modal', async () => {
     const user = userEvent.setup()
     vi.mocked(getWorkspace).mockResolvedValue(
       makeSnapshot('ready', {
@@ -2186,16 +2189,17 @@ describe('WorkspacePage', () => {
     )
     renderPage()
 
-    await user.click(await screen.findByTestId('workspace-menu'))
-    const panel = await screen.findByTestId('workspace-menu-panel')
-    expect(within(panel).getByText('Documents (1)')).toBeInTheDocument()
-    expect(within(panel).getByText('biology-notes.pdf')).toBeInTheDocument()
+    const sourcesButton = await screen.findByTestId('sources-button')
+    expect(sourcesButton).toHaveTextContent('Sources1')
+    await user.click(sourcesButton)
+    const dialog = await screen.findByTestId('sources-modal')
+    expect(within(dialog).getByText('Documents (1)')).toBeInTheDocument()
+    expect(within(dialog).getByText('biology-notes.pdf')).toBeInTheDocument()
     expect(
-      within(panel).getByText('Could not parse the last document.'),
+      within(dialog).getByText('Could not parse the last document.'),
     ).toBeInTheDocument()
-    expect(panel.closest('.overflow-x-auto')).toBeNull()
 
     await user.keyboard('{Escape}')
-    expect(screen.queryByTestId('workspace-menu-panel')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sources-modal')).not.toBeInTheDocument()
   })
 })
