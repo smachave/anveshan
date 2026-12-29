@@ -70,7 +70,7 @@ WEB_BUILDER_NAME = "anveshan-spike-web-builder"
 HYBRID_BUILDER_NAME = "anveshan-spike-hybrid-builder"
 
 MODEL = "sarvam-105b"
-FALLBACK_MODEL = "deepseekv4.1-flash-1017"
+FALLBACK_MODEL = "deepseekv4.1-flash-1214"
 
 # Candidate default speakers for the 11-language set. The script tests each one and
 # records the first that works. Odia speaker IDs use the `or` tag while the language

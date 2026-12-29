@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     blob_read_write_token: str = ""
     blob_access: Literal["public", "private"] = "private"
     max_upload_bytes: int = 0
-    sarvam_builder_model: str = "deepseekv4.1-flash-1017"
+    sarvam_builder_model: str = "deepseekv4.1-flash-1214"
     sarvam_tutor_model: str = "sarvam-105b"
 
     # Auth cookie settings

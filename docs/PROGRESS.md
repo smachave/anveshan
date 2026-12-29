@@ -7,7 +7,7 @@
 - **Vercel project:** `anveshan` (team `saurabh-20a5`, Hobby plan)
 - **Worker daemon:** `worker`, 1 instance in `sin1`, status `ready`
 - **Demo workspace:** https://anveshan-livid.vercel.app/workspaces/2a79ef7b-46b8-4679-b791-6bcff2ae4421 (12 nodes, 61 sources; cookie jar in gitignored `apps/api/scripts/.demo_session.json`)
-- **Next step:** Apply migration `c4e8a1f2b7d3` and run the summary backfill on Neon `main` before the next production deploy. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
+- **Next step:** Apply migration `c4e8a1f2b7d3` and run the summary backfill on Neon `main` before the next production deploy; update Vercel `SARVAM_BUILDER_MODEL` to `deepseekv4.1-flash-1214` (or remove the override) and backfill existing builder agents if desired. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
 
 ## Locked decisions
 
@@ -24,7 +24,7 @@
 | Languages | 11-language set; English UI |
 | STT | `saaras:v4` (accepts browser WebM/Opus directly) |
 | TTS | `bulbul:v4-flash` |
-| Builder model | `deepseekv4.1-flash-1017` (Phase 0: `sarvam-105b` unreliable for `MapPatch`) |
+| Builder model | `deepseekv4.1-flash-1214` (Phase 0: `sarvam-105b` unreliable for `MapPatch`; 1214 verified live for initial + expand) |
 | Tutor model | `sarvam-105b` |
 | TTS speakers | 11-language defaults in `docs/architecture.md` |
 | DB driver | Sync SQLAlchemy 2.0 + `psycopg` v3 (`postgresql+psycopg://`); API uses pooled URL, Alembic/worker use direct URL |
@@ -73,6 +73,7 @@
 - Worker handles `bootstrap_workspace`, `expand_node`, `add_document`, and `recap`.
 - Workspace page polls while workspace status is `queued`/`provisioning`/`ingesting`/`building_map` or an `active_job` exists; `ready` is the terminal success state.
 - Builder tends to add children even for simple follow-up questions; the “0 children when no new sub-topic” instruction is not reliably followed (live follow-up added 4 children). Consider stronger prompt wording or a server-side heuristic in a later phase.
+- Existing workspaces keep their already-provisioned builder agent model; only new workspaces (and workspaces whose agents are re-applied when adding a document) pick up `deepseekv4.1-flash-1214`. A backfill script has not been added yet.
 - Document citation dedupe by `(kind, url/title, quote)` collapses multiple page citations with no quote into one source per node; revisit if per-page source granularity is needed.
 - Sarvam `knowledge_bases.files.markdown` returned `404 CHAT_NOT_FOUND` live for TXT and PDF (with/without `agent_id`); outline fetch logs a warning and continues with the KB alone. Revisit if Sarvam enables/fixes the parsed-markdown endpoint.
 - Document-mode structured citations arrive as `kb-tree` with generic label `content.md`; normalization maps them to the uploaded document filename. Watch citation shapes during Phase 3 expansion.
@@ -321,6 +322,16 @@
 - Known issues: one full-suite run showed a flaky React Flow `onlyRenderVisibleElements` failure in an existing whole-map test before any click; a rerun passed.
 - Files changed: `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `AGENTS.md`, `docs/PROGRESS.md`.
 - Next: commit the changes.
+
+### 2026-12-29 — Switch builder to DeepSeek Flash 1214
+
+- Changed the builder default from `deepseekv4.1-flash-1017` to `deepseekv4.1-flash-1214` in settings, Sarvam wrapper defaults, env template, spike fallback, tests, and current docs. Tutor remains `sarvam-105b`; TTS/STT were already `bulbul:v4-flash` / `saaras:v4` and are unchanged.
+- Live smoke test against Sarvam passed: builder agent applied with 1214, initial map returned a valid `MapPatch` (6 children), expand returned a valid `MapPatch` (5 children, summary), and a TTS→STT round-trip passed.
+- Tests: focused wrapper/provisioning tests pass; full backend suite passes (127 tests) with `SARVAM_BUILDER_MODEL=deepseekv4.1-flash-1214`.
+- Decisions: new workspaces use 1214; existing workspaces keep their provisioned builder agent until re-applied (no backfill script yet). Local `apps/api/.env` override was updated to 1214; Vercel env still needs updating if set.
+- Known issues: existing workspaces are not backfilled; Vercel `SARVAM_BUILDER_MODEL` must be updated or removed before the next deploy.
+- Files changed: `apps/api/app/config.py`, `apps/api/app/services/sarvam.py`, `apps/api/tests/test_sarvam_wrapper.py`, `apps/api/tests/test_provisioning.py`, `apps/api/.env.example`, `apps/api/scripts/spike_sarvam.py`, `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/deploy.md`, `docs/PROGRESS.md`.
+- Next: update Vercel env and deploy; backfill existing builder agents if desired.
 
 ## How to update this file
 

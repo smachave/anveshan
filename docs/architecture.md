@@ -43,7 +43,7 @@ Worker (local process in dev / Vercel Daemon in prod)
 | Languages | 11-language set for content/voice; English UI |
 | STT | `saaras:v4` (accepts browser WebM/Opus directly) |
 | TTS | `bulbul:v4-flash` |
-| Builder model | `deepseekv4.1-flash-1017` (structured `MapPatch`) |
+| Builder model | `deepseekv4.1-flash-1214` (structured `MapPatch`) |
 | Tutor model | `sarvam-105b` (streaming) |
 | DB driver | Sync SQLAlchemy 2.0 + `psycopg` v3; API uses pooled `DATABASE_URL`, Alembic/worker use `DATABASE_URL_DIRECT` |
 | Worker | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`, 1s poll, retry backoff, SIGTERM graceful stop |
@@ -78,12 +78,12 @@ Each workspace has its own `builder` and `tutor` agent because `output_schema` i
 
 | Agent | Purpose | Model | Web search | Output |
 |---|---|---|---|---|
-| `builder` | Initial map and branch expansion | `deepseekv4.1-flash-1017` | Off for document-only; on for web/hybrid | Structured `MapPatch` |
+| `builder` | Initial map and branch expansion | `deepseekv4.1-flash-1214` | Off for document-only; on for web/hybrid | Structured `MapPatch` |
 | `tutor` | General chat, recap, conversational help | `sarvam-105b` | Same as builder | Streaming text |
 
 Builder settings:
 
-- Model: `deepseekv4.1-flash-1017`
+- Model: `deepseekv4.1-flash-1214`
 - Reasoning: `low`
 - Temperature: `0.2`
 - Max output tokens: `4000`
@@ -292,7 +292,7 @@ Adding a file to an already-attached KB does not change either agent's live vers
 
 ### Model reliability
 
-- `sarvam-105b` returned string `"null"` for nullable `MapPatch` fields and failed the expand turn with a schema validation retry loop that hit `max_tokens_per_turn`. `deepseekv4.1-flash-1017` passed both initial and expand with real JSON `null` values; the builder uses it.
+- `sarvam-105b` returned string `"null"` for nullable `MapPatch` fields and failed the expand turn with a schema validation retry loop that hit `max_tokens_per_turn`. `deepseekv4.1-flash-1017` passed both initial and expand with real JSON `null` values; the builder now uses `deepseekv4.1-flash-1214` (live initial + expand smoke test passed).
 - The tutor (`sarvam-105b`) sometimes appends an English meta sentence after Hindi/Tamil answers; the prompt instructs it to respond only in the target language.
 - The builder tends to add children even for simple follow-up questions; the “0 children when no new sub-topic” instruction is not reliably followed.
 
@@ -358,7 +358,7 @@ On stream error, the user message is kept and no partial assistant message is sa
 | `BLOB_READ_WRITE_TOKEN` | API, worker | Production only, Vercel Blob |
 | `BLOB_ACCESS` | API, worker | `public` or `private` (default `private`) |
 | `MAX_UPLOAD_BYTES` | API | `0` uses the default (4 MB production / 20 MB development) |
-| `SARVAM_BUILDER_MODEL` | API, worker | Default `deepseekv4.1-flash-1017` |
+| `SARVAM_BUILDER_MODEL` | API, worker | Default `deepseekv4.1-flash-1214` |
 | `SARVAM_TUTOR_MODEL` | API, worker | Default `sarvam-105b` |
 
 Never commit `.env` files or print secret values. `apps/api/.env.example` is the template.

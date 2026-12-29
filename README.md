@@ -25,7 +25,7 @@ vercel.json     Vercel Services (web + api) and Daemon (worker) configuration
 - **Frontend:** React + Vite + TypeScript + Tailwind + `@xyflow/react`. The workspace is a full-viewport shell: `WorkspaceTopBar`, full-bleed `MindMapCanvas` with focus and whole-map views, overlay `BranchPanel` (desktop) / `BranchSheet` (mobile), `WorkspacesSidebar`, and a digest-first branch panel with streaming tutor chat, voice controls, and recap.
 - **API:** FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2. Anonymous signed cookie auth (`anveshan_session`); every workspace query is scoped to the current user.
 - **Worker:** Postgres-backed `jobs` queue (`FOR UPDATE SKIP LOCKED`), handling `bootstrap_workspace`, `expand_node`, `add_document`, and `recap`. Runs locally as a process and in production as a Vercel Daemon in `sin1`.
-- **Sarvam:** Per-workspace builder (`deepseekv4.1-flash-1017`, structured `MapPatch`) and tutor (`sarvam-105b`, streaming) agents attached to the workspace knowledge base; `saaras:v4` STT and `bulbul:v4-flash` TTS.
+- **Sarvam:** Per-workspace builder (`deepseekv4.1-flash-1214`, structured `MapPatch`) and tutor (`sarvam-105b`, streaming) agents attached to the workspace knowledge base; `saaras:v4` STT and `bulbul:v4-flash` TTS.
 - **Storage:** Local filesystem in development; private Vercel Blob in production. Uploads are staged there until the worker uploads them to the Sarvam knowledge base, then the staged file is deleted.
 - **Database:** Neon Postgres. `dev` branch for local development, `main` branch for production.
 
@@ -52,7 +52,7 @@ DATABASE_URL_DIRECT=postgresql://... # Neon dev direct connection string
 SESSION_SECRET=...                   # random 32+ byte secret
 APP_ENV=development
 UPLOAD_DIR=./data/uploads
-SARVAM_BUILDER_MODEL=deepseekv4.1-flash-1017
+SARVAM_BUILDER_MODEL=deepseekv4.1-flash-1214
 SARVAM_TUTOR_MODEL=sarvam-105b
 ```
 

@@ -50,7 +50,7 @@ Set these in Vercel (never commit or print secret values):
 - `APP_ENV=production`
 - `BLOB_READ_WRITE_TOKEN` — from the connected Blob store
 - `BLOB_ACCESS=private`
-- `SARVAM_BUILDER_MODEL=deepseekv4.1-flash-1017`
+- `SARVAM_BUILDER_MODEL=deepseekv4.1-flash-1214`
 - `SARVAM_TUTOR_MODEL=sarvam-105b`
 
 Optional: `MAX_UPLOAD_BYTES` (defaults to 4 MB in production and 20 MB in development).

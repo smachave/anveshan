@@ -123,7 +123,7 @@ def test_document_workspace_provisioning(client, session_factory, storage, fake_
 
     assert builder_call["publish_bindings"] is True
     assert tutor_call["publish_bindings"] is True
-    assert builder_spec.model == "deepseekv4.1-flash-1017"
+    assert builder_spec.model == "deepseekv4.1-flash-1214"
     assert builder_spec.output_type is MapPatch
     assert builder_spec.knowledge_bases == ("kb-1",)
     assert builder_spec.builtin_tools == ()

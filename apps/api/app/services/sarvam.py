@@ -68,7 +68,7 @@ def build_builder_spec(
     *,
     kb_id: str | None,
     web_search: bool,
-    model: str = "deepseekv4.1-flash-1017",
+    model: str = "deepseekv4.1-flash-1214",
 ) -> AgentSpec:
     tools = [WebSearchTool()] if web_search else []
     return AgentSpec(
@@ -151,7 +151,7 @@ class SarvamService:
         self,
         api_key: str,
         *,
-        builder_model: str = "deepseekv4.1-flash-1017",
+        builder_model: str = "deepseekv4.1-flash-1214",
         tutor_model: str = "sarvam-105b",
         managed_client: Any | None = None,
         ai_client: Any | None = None,

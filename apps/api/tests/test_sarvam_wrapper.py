@@ -20,7 +20,7 @@ def test_agent_specs_match_plan():
         "anveshan-builder-abc", kb_id="kb-1", web_search=False
     )
     assert builder.name == "anveshan-builder-abc"
-    assert builder.model == "deepseekv4.1-flash-1017"
+    assert builder.model == "deepseekv4.1-flash-1214"
     assert builder.output_type is MapPatch
     assert builder.knowledge_bases == ("kb-1",)
     assert builder.builtin_tools == ()
