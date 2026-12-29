@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { speakText } from '../api/client'
+import { SpeakerIcon } from './icons'
 
 let activeStop: (() => void) | null = null
 
@@ -166,13 +167,15 @@ export default function SpeakerButton({
         type="button"
         onClick={() => void handleClick()}
         disabled={!text.trim() || status === 'loading'}
-        className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:border-moss/50 hover:bg-leaf/40 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:border-moss/50 hover:bg-leaf/40 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {status === 'loading' && (
+        {status === 'loading' ? (
           <span
             className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-stone-300 border-t-moss"
             aria-hidden="true"
           />
+        ) : (
+          <SpeakerIcon />
         )}
         {label}
       </button>

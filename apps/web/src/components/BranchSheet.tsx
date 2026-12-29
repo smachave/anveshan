@@ -2,14 +2,11 @@ import BranchContent, { type BranchContentProps } from './BranchContent'
 import { InlineText } from './MarkdownText'
 import SpeakerButton from './SpeakerButton'
 import { buildDigestSpeech } from './branchDigestHelpers'
-import type { MapViewMode } from './MapToolbar'
+import { ExploreBranchIcon } from './icons'
 
 export type SheetSnap = 'peek' | 'half' | 'full'
 
 interface BranchSheetProps extends BranchContentProps {
-  onDrillDown: (nodeId: string) => void
-  focusedNodeId: string | null
-  mapViewMode: MapViewMode
   sheetSnap: SheetSnap
   onSnapChange: (snap: SheetSnap) => void
 }
@@ -31,9 +28,6 @@ export default function BranchSheet({
   nodes,
   sources,
   selectedNode,
-  onDrillDown,
-  focusedNodeId,
-  mapViewMode,
   sheetSnap,
   onSnapChange,
   onClearSelection,
@@ -51,9 +45,6 @@ export default function BranchSheet({
   const hasChildren = selectedNode
     ? nodes.some((node) => node.parent_id === selectedNode.id)
     : false
-  const showFocus =
-    selectedNode !== null &&
-    !(mapViewMode === 'focus' && focusedNodeId === selectedNode.id)
   const showExplore = selectedNode !== null && !explored
   const isExpandingThis =
     selectedNode !== null && expandingNodeId === selectedNode.id
@@ -91,18 +82,10 @@ export default function BranchSheet({
             <span className="block h-1 w-10 rounded-full bg-stone-300" />
           </button>
 
-          <div className="flex items-center justify-end">
-            <button
-              type="button"
-              onClick={() => onSnapChange('peek')}
-              aria-label="Collapse branch panel"
-              className="rounded-lg px-2 py-1 text-sm text-stone-500 hover:bg-stone-100"
-            >
-              ×
-            </button>
-          </div>
-
-          <div className="mt-1.5 flex min-w-0 items-center gap-2">
+          <div
+            data-testid="branch-header-meta"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1"
+          >
             <p className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-stone-500">
               {selectedNode
                 ? selectedNode.depth === 0
@@ -110,24 +93,35 @@ export default function BranchSheet({
                   : 'Selected branch'
                 : 'Workspace overview'}
             </p>
-            <h2 className="min-w-0 truncate text-sm font-semibold text-ink">
-              {selectedNode ? (
-                <InlineText text={selectedNode.title} />
-              ) : (
-                workspace.title
+            <div className="ml-auto flex items-center gap-1.5">
+              {selectedNode && explored && (
+                <span className="rounded-full bg-leaf px-2 py-0.5 text-[10px] font-semibold text-moss">
+                  Explored
+                </span>
               )}
-            </h2>
-            {selectedNode && explored && (
-              <span className="shrink-0 rounded-full bg-leaf px-2 py-0.5 text-[10px] font-semibold text-moss">
-                Explored
-              </span>
-            )}
-            {selectedNode && explored && hasChildren && (
-              <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                Go deeper
-              </span>
-            )}
+              {selectedNode && explored && hasChildren && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                  Go deeper
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => onSnapChange('peek')}
+                aria-label="Collapse branch panel"
+                className="rounded-lg px-2 py-1 text-sm text-stone-500 hover:bg-stone-100"
+              >
+                ×
+              </button>
+            </div>
           </div>
+
+          <h2 className="mt-1.5 break-words text-sm font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
+            {selectedNode ? (
+              <InlineText text={selectedNode.title} />
+            ) : (
+              workspace.title
+            )}
+          </h2>
 
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {activeNode && (
@@ -138,24 +132,15 @@ export default function BranchSheet({
                 workspaceId={workspace.id}
               />
             )}
-            {showFocus && selectedNode && (
-              <button
-                type="button"
-                data-testid="branch-focus-button"
-                onClick={() => onDrillDown(selectedNode.id)}
-                className="rounded-full border border-moss/40 bg-white px-2.5 py-1 text-xs font-semibold text-moss transition hover:bg-leaf"
-              >
-                Focus
-              </button>
-            )}
             {showExplore && selectedNode && (
               <button
                 type="button"
                 data-testid="branch-explore-button"
                 onClick={() => onExpand(selectedNode.id)}
                 disabled={controlsDisabled}
-                className="rounded-full bg-moss px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-full bg-moss px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
               >
+                <ExploreBranchIcon />
                 {isExpandingThis ? 'Researching…' : 'Explore this branch'}
               </button>
             )}

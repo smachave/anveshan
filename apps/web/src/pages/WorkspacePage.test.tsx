@@ -221,6 +221,12 @@ function renderPage() {
   )
 }
 
+function clickViewToggle(name: 'Focus' | 'Whole map') {
+  fireEvent.click(
+    within(screen.getByTestId('map-view-toggle')).getByRole('button', { name }),
+  )
+}
+
 describe('WorkspacePage', () => {
   beforeEach(() => {
     vi.mocked(getWorkspace).mockReset()
@@ -313,11 +319,7 @@ describe('WorkspacePage', () => {
     )
     expect(screen.getByTestId('branch-panel')).toHaveTextContent('Light Reactions')
 
-    fireEvent.click(
-      within(screen.getByTestId('branch-panel')).getByTestId(
-        'branch-focus-button',
-      ),
-    )
+    clickViewToggle('Focus')
 
     expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
@@ -342,6 +344,44 @@ describe('WorkspacePage', () => {
     expect(
       screen.queryByTestId('mindmap-node-node-child'),
     ).not.toBeInTheDocument()
+  })
+
+  it('keeps the branch title on its own unclamped row with icon action buttons', async () => {
+    const longTitle =
+      'A very long branch title that wraps fully across the selected branch panel'
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', longTitle, 1, 'node-root', {
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1')
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', { nodes: [root, branch, child] }),
+    )
+    renderPage()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    const panel = screen.getByTestId('branch-panel')
+    const meta = within(panel).getByTestId('branch-header-meta')
+    expect(within(meta).getByText('Selected branch')).toBeInTheDocument()
+    expect(within(meta).getByText('Explored')).toBeInTheDocument()
+    expect(within(meta).getByText('Go deeper')).toBeInTheDocument()
+    expect(
+      within(meta).getByRole('button', { name: 'Close branch panel' }),
+    ).toBeInTheDocument()
+
+    const title = within(panel).getByRole('heading', {
+      level: 2,
+      name: longTitle,
+    })
+    expect(meta).not.toContainElement(title)
+    expect(title).not.toHaveClass('line-clamp-2')
+    expect(title).not.toHaveClass('truncate')
+    expect(title).toHaveClass('break-words')
+    expect(
+      within(panel).queryByTestId('branch-focus-button'),
+    ).not.toBeInTheDocument()
+    const listen = within(panel).getByRole('button', { name: 'Listen' })
+    expect(listen.querySelector('svg')).not.toBeNull()
   })
 
   it('opens on the whole map and drills into a non-leaf node from Focus', async () => {
@@ -370,11 +410,7 @@ describe('WorkspacePage', () => {
       'overview',
     )
 
-    fireEvent.click(
-      within(screen.getByTestId('branch-panel')).getByTestId(
-        'branch-focus-button',
-      ),
-    )
+    clickViewToggle('Focus')
 
     expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
@@ -408,11 +444,7 @@ describe('WorkspacePage', () => {
       'true',
     )
 
-    fireEvent.click(
-      within(screen.getByTestId('branch-panel')).getByTestId(
-        'branch-focus-button',
-      ),
-    )
+    clickViewToggle('Focus')
 
     expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
@@ -443,11 +475,7 @@ describe('WorkspacePage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
-    fireEvent.click(
-      within(screen.getByTestId('branch-panel')).getByTestId(
-        'branch-focus-button',
-      ),
-    )
+    clickViewToggle('Focus')
 
     expect(screen.getByTestId('mindmap-node-node-root')).toHaveAttribute(
       'data-variant',
@@ -514,7 +542,7 @@ describe('WorkspacePage', () => {
     expect(within(panel).queryByTestId('branch-sources')).not.toBeInTheDocument()
     expect(panel).not.toHaveTextContent('biology-notes.pdf')
 
-    fireEvent.click(within(panel).getByTestId('branch-focus-button'))
+    clickViewToggle('Focus')
     fireEvent.click(screen.getByTestId('mindmap-parent-button'))
     expect(panel).toHaveTextContent('How plants turn sunlight into food.')
     expect(panel).toHaveTextContent('Why is photosynthesis important?')
@@ -686,10 +714,85 @@ describe('WorkspacePage', () => {
     )
     expect(screen.getByTestId('branch-panel')).toHaveTextContent('Light Reactions')
     expect(
-      within(screen.getByTestId('branch-panel')).getByTestId(
+      within(screen.getByTestId('branch-panel')).queryByTestId(
         'branch-focus-button',
       ),
-    ).toBeInTheDocument()
+    ).not.toBeInTheDocument()
+  })
+
+  it('uses the bottom view toggle to switch maps and recenter the selected branch', async () => {
+    const root = makeNode('node-root', 'Photosynthesis', 0, null)
+    const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
+      explored_at: '2026-12-25T00:05:00Z',
+    })
+    const sibling = makeNode('node-2', 'Calvin Cycle', 1, 'node-root')
+    const child = makeNode('node-child', 'Photosystem II', 2, 'node-1')
+    const siblingChild = makeNode(
+      'node-sibling-child',
+      'Carbon fixation',
+      2,
+      'node-2',
+    )
+    const grandchild = makeNode(
+      'node-grandchild',
+      'RuBisCO',
+      3,
+      'node-sibling-child',
+    )
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        nodes: [root, branch, sibling, child, siblingChild, grandchild],
+      }),
+    )
+    renderPage()
+
+    const toggle = await screen.findByTestId('map-view-toggle')
+    expect(
+      within(toggle).getByRole('button', { name: 'Focus' }).querySelector('svg'),
+    ).not.toBeNull()
+    expect(
+      within(toggle)
+        .getByRole('button', { name: 'Whole map' })
+        .querySelector('svg'),
+    ).not.toBeNull()
+
+    fireEvent.click(await screen.findByTestId('mindmap-node-node-1'))
+    expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
+
+    clickViewToggle('Whole map')
+    expect(screen.getByTestId('whole-map-view')).toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-1')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    fireEvent.click(screen.getByTestId('mindmap-node-node-2'))
+    expect(screen.getByTestId('whole-map-view')).toBeInTheDocument()
+    expect(screen.getByTestId('branch-panel')).toHaveTextContent('Calvin Cycle')
+
+    clickViewToggle('Focus')
+    expect(screen.queryByTestId('whole-map-view')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-node-node-2')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-sibling-child')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('mindmap-node-node-sibling-child'))
+    expect(screen.getByTestId('mindmap-node-node-2')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+
+    clickViewToggle('Focus')
+    expect(screen.getByTestId('mindmap-node-node-sibling-child')).toHaveAttribute(
+      'data-variant',
+      'center',
+    )
+    expect(screen.getByTestId('mindmap-node-node-grandchild')).toBeInTheDocument()
+    expect(screen.getByTestId('mindmap-parent-button')).toHaveTextContent(
+      'Parent: Calvin Cycle',
+    )
   })
 
   it('focuses an explored branch when clicked from the whole map', async () => {
@@ -981,9 +1084,9 @@ describe('WorkspacePage', () => {
     expect(
       within(scroll).queryByRole('button', { name: 'Explore this branch' }),
     ).not.toBeInTheDocument()
-    await user.click(
-      within(panel).getByTestId('branch-explore-button'),
-    )
+    const exploreButton = within(panel).getByTestId('branch-explore-button')
+    expect(exploreButton.querySelector('svg')).not.toBeNull()
+    await user.click(exploreButton)
     await waitFor(() =>
       expect(expandNode).toHaveBeenCalledWith('ws-1', 'node-1', undefined),
     )
@@ -1926,6 +2029,21 @@ describe('WorkspacePage', () => {
 
     fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
     expect(screen.getByTestId('branch-sheet')).toHaveTextContent('Light Reactions')
+    const sheetMeta = within(sheet).getByTestId('branch-header-meta')
+    expect(within(sheetMeta).getByText('Selected branch')).toBeInTheDocument()
+    expect(
+      within(sheetMeta).getByRole('button', { name: 'Collapse branch panel' }),
+    ).toBeInTheDocument()
+    const sheetTitle = within(sheet).getByRole('heading', {
+      level: 2,
+      name: 'Light Reactions',
+    })
+    expect(sheetMeta).not.toContainElement(sheetTitle)
+    expect(sheetTitle).not.toHaveClass('truncate')
+    expect(sheetTitle).toHaveClass('break-words')
+    expect(
+      within(sheet).queryByTestId('branch-focus-button'),
+    ).not.toBeInTheDocument()
     const sheetScroll = within(sheet).getByTestId('branch-content-scroll')
     expect(
       within(sheetScroll).queryByTestId('branch-explore-button'),
@@ -1958,6 +2076,7 @@ describe('WorkspacePage', () => {
     })
     const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
       hook: 'Capturing sunlight in the thylakoid.',
+      explored_at: '2026-12-25T00:05:00Z',
     })
     const child = makeNode('node-child', 'Photosystem II', 2, 'node-1', {
       hook: 'The first photosystem.',
@@ -1968,9 +2087,8 @@ describe('WorkspacePage', () => {
     renderPage()
 
     const stack = await screen.findByTestId('mindmap-mobile-stack')
-    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
     stack.scrollTop = 200
-    fireEvent.click(screen.getByTestId('branch-focus-button'))
+    fireEvent.click(screen.getByTestId('mindmap-node-node-1'))
     await waitFor(() => expect(stack.scrollTop).toBe(0))
 
     Object.defineProperty(window, 'matchMedia', {

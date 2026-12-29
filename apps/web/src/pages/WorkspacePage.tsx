@@ -280,6 +280,16 @@ export default function WorkspacePage() {
     [handleSelectNode],
   )
 
+  const handleViewModeChange = useCallback(
+    (mode: MapViewMode) => {
+      if (mode === 'focus' && selectedNodeId) {
+        setFocusedNodeId(selectedNodeId)
+      }
+      setMapViewMode(mode)
+    },
+    [selectedNodeId],
+  )
+
   const handlePaneClick = useCallback(() => {
     setSelectedNodeId(null)
     setExpandError(null)
@@ -543,7 +553,7 @@ export default function WorkspacePage() {
             focusedNodeId={focusedNodeId}
             selectedNodeId={selectedNodeId}
             viewMode={mapViewMode}
-            onViewModeChange={setMapViewMode}
+            onViewModeChange={handleViewModeChange}
             panelInset={panelInset}
             expandingNodeId={expandingNodeId}
             newNodeIds={newNodeIds}
@@ -577,9 +587,6 @@ export default function WorkspacePage() {
               <BranchPanel
                 {...branchProps}
                 onClosePanel={() => setPanelOpen(false)}
-                onDrillDown={handleDrillDown}
-                focusedNodeId={focusedNodeId}
-                mapViewMode={mapViewMode}
               />
             ) : (
               <button
@@ -595,9 +602,6 @@ export default function WorkspacePage() {
           ) : (
             <BranchSheet
               {...branchProps}
-              onDrillDown={handleDrillDown}
-              focusedNodeId={focusedNodeId}
-              mapViewMode={mapViewMode}
               sheetSnap={sheetSnap}
               onSnapChange={setSheetSnap}
             />

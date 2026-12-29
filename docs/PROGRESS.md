@@ -393,6 +393,16 @@
 - Files changed: `apps/web/src/pages/LibraryPage.tsx`, `apps/web/src/pages/LibraryPage.test.tsx`, `apps/web/src/components/LibraryHero.tsx` (new), `apps/web/src/components/HowItWorks.tsx` (new), `apps/web/src/components/WorkspaceCard.tsx` (new), `apps/web/src/components/RenameWorkspaceDialog.tsx` (new), `apps/web/src/components/RenameWorkspaceDialog.test.tsx` (new), `apps/web/src/hooks/useWorkspaceLibrary.ts` (new), `apps/web/src/components/WorkspacesSidebar.tsx`, `apps/web/src/components/WorkspaceTopBar.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `AGENTS.md`, `README.md`, `docs/PROGRESS.md`.
 - Next: commit the changes.
 
+### 2026-12-29 — Branch header layout, icon actions, and bottom view toggle
+
+- Frontend: rearranged the selected-branch header in both `BranchPanel` and `BranchSheet` so the branch label, `Explored`/`Go deeper` badges, and close/collapse button share the top row; the title now gets its own full-width, unclamped wrapping row. Added inline SVG icons to `Listen` (`SpeakerButton`), `Explore this branch`, and the bottom `Focus`/`Whole map` toggle, with no icon dependency.
+- Removed the `Focus` button and focus-related props from both branch components. `WorkspacePage` now routes view-mode changes through `handleViewModeChange`: clicking `Focus` centers the currently selected branch (including recentering an already-active focus view), while `Whole map` keeps the selection highlighted. Leaf focus behavior is unchanged.
+- Decisions: mobile keeps no extra Focus control (the bottom toggle stays hidden below `640px`); phones move focus by selecting an explored branch or exploring a branch.
+- Tests: added coverage for the unclamped header layout, icon actions, whole-map/Focus switching, and recentering a selected branch; updated focus and mobile scroll tests. Frontend 120 tests pass (`npm test`); `npm run build` passes.
+- Known issues: on phones below `640px`, selecting an unexplored branch does not recenter it because the bottom toggle is hidden.
+- Files changed: `apps/web/src/components/icons.tsx` (new), `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/components/MapToolbar.tsx`, `apps/web/src/components/SpeakerButton.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `AGENTS.md`, `docs/PROGRESS.md`.
+- Next: commit the changes.
+
 ## How to update this file
 
 At the end of each session, add:

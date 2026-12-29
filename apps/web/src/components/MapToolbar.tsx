@@ -1,4 +1,5 @@
 import { InlineText } from './MarkdownText'
+import { FocusIcon, MapIcon } from './icons'
 import type { FocusView } from './mindMapLayout'
 
 export type MapViewMode = 'focus' | 'whole'
@@ -14,7 +15,7 @@ interface MapToolbarProps {
 }
 
 const toggleButtonClass = (active: boolean) =>
-  `rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+  `inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
     active
       ? 'bg-white text-moss shadow-sm'
       : 'text-stone-600 hover:text-ink'
@@ -69,6 +70,7 @@ export default function MapToolbar({
             onClick={() => onViewModeChange('focus')}
             className={toggleButtonClass(viewMode === 'focus')}
           >
+            <FocusIcon />
             Focus
           </button>
           <button
@@ -77,6 +79,7 @@ export default function MapToolbar({
             onClick={() => onViewModeChange('whole')}
             className={toggleButtonClass(viewMode === 'whole')}
           >
+            <MapIcon />
             Whole map
           </button>
         </div>
