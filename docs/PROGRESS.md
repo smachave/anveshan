@@ -333,6 +333,14 @@
 - Files changed: `apps/api/app/config.py`, `apps/api/app/services/sarvam.py`, `apps/api/tests/test_sarvam_wrapper.py`, `apps/api/tests/test_provisioning.py`, `apps/api/.env.example`, `apps/api/scripts/spike_sarvam.py`, `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/deploy.md`, `docs/PROGRESS.md`.
 - Next: update Vercel env and deploy; backfill existing builder agents if desired.
 
+### 2026-12-29 — Fix clipped workspace menu
+
+- Moved the `⋯` workspace menu panel (documents + notices) out of the `overflow-x-auto` toolbar group so it is no longer clipped by the top bar; it now renders inside the header anchored with `right-3 top-full`. Added `z-40` to the header so the panel paints above the map, branch panel, and chat overlays, and a separate panel ref so outside clicks still close it.
+- Tests: added a WorkspacePage test for opening the menu with documents and notices and asserting the panel is outside the clipped toolbar; frontend 101 tests pass (`npm test`); `npm run build` passes. Verified visually in the browser against a mock API.
+- Known issues: none from this change.
+- Files changed: `apps/web/src/components/WorkspaceTopBar.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
+- Next: commit the changes.
+
 ## How to update this file
 
 At the end of each session, add:

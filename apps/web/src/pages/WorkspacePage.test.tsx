@@ -18,6 +18,7 @@ import {
 } from '../api/client'
 import type {
   CitationRecord,
+  DocumentRecord,
   JobRecord,
   MessageRecord,
   NodeRecord,
@@ -137,6 +138,7 @@ function makeSnapshot(
     withMap?: boolean
     nodes?: NodeRecord[]
     sources?: SourceRecord[]
+    documents?: DocumentRecord[]
     messages?: MessageRecord[]
     notices?: WorkspaceEventRecord[]
     activeJob?: JobRecord | null
@@ -194,7 +196,7 @@ function makeSnapshot(
       updated_at: '2026-12-25T00:00:00Z',
       node_count: nodes.length,
     },
-    documents: [],
+    documents: options.documents ?? [],
     nodes,
     sources,
     messages: options.messages ?? [],
@@ -2143,5 +2145,52 @@ describe('WorkspacePage', () => {
     renderPage()
 
     expect(await screen.findByTestId('delete-workspace-button')).toBeDisabled()
+  })
+
+  it('opens the workspace menu with documents and notices outside the clipped toolbar', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getWorkspace).mockResolvedValue(
+      makeSnapshot('ready', {
+        documents: [
+          {
+            id: 'doc-1',
+            workspace_id: 'ws-1',
+            filename: 'biology-notes.pdf',
+            mime_type: 'application/pdf',
+            size_bytes: 1024,
+            sha256: 'abc',
+            storage_key: 'key',
+            sarvam_file_id: null,
+            status: 'ready',
+            parsed_outline: null,
+            error_message: null,
+            created_at: '2026-12-25T00:00:00Z',
+            updated_at: '2026-12-25T00:00:00Z',
+          },
+        ],
+        notices: [
+          {
+            id: 'evt-1',
+            workspace_id: 'ws-1',
+            type: 'add_document_failed',
+            message: 'Could not parse the last document.',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+        ],
+      }),
+    )
+    renderPage()
+
+    await user.click(await screen.findByTestId('workspace-menu'))
+    const panel = await screen.findByTestId('workspace-menu-panel')
+    expect(within(panel).getByText('Documents (1)')).toBeInTheDocument()
+    expect(within(panel).getByText('biology-notes.pdf')).toBeInTheDocument()
+    expect(
+      within(panel).getByText('Could not parse the last document.'),
+    ).toBeInTheDocument()
+    expect(panel.closest('.overflow-x-auto')).toBeNull()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByTestId('workspace-menu-panel')).not.toBeInTheDocument()
   })
 })

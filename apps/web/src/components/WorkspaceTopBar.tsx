@@ -54,6 +54,7 @@ export default function WorkspaceTopBar({
 }: WorkspaceTopBarProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const menuPanelRef = useRef<HTMLDivElement | null>(null)
   const explored = nodes.filter((node) => Boolean(node.explored_at)).length
   const total = nodes.length
   const recapUnavailable = recapDisabled || explored === 0 || !onRecap
@@ -74,7 +75,11 @@ export default function WorkspaceTopBar({
       }
     }
     function handleMouseDown(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+      const target = event.target as Node
+      const insideMenu =
+        (menuRef.current?.contains(target) ?? false) ||
+        (menuPanelRef.current?.contains(target) ?? false)
+      if (!insideMenu) {
         setMenuOpen(false)
       }
     }
@@ -87,7 +92,7 @@ export default function WorkspaceTopBar({
   }, [menuOpen])
 
   return (
-    <header className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white/90 px-3 backdrop-blur">
+    <header className="relative z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white/90 px-3 backdrop-blur">
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
@@ -223,7 +228,7 @@ export default function WorkspaceTopBar({
           </svg>
         </button>
 
-        <div className="relative shrink-0" ref={menuRef}>
+        <div className="shrink-0" ref={menuRef}>
           <button
             type="button"
             data-testid="workspace-menu"
@@ -234,52 +239,57 @@ export default function WorkspaceTopBar({
           >
             ⋯
           </button>
-          {menuOpen && (
-            <div className="absolute right-0 top-full z-40 mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-xl border border-stone-200 bg-white p-3 text-sm shadow-xl">
-              {documents.length > 0 && (
-                <section>
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                    Documents ({documents.length})
-                  </h2>
-                  <ul className="mt-2 space-y-2">
-                    {documents.map((document) => (
-                      <li
-                        key={document.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 px-3 py-2 text-sm"
-                      >
-                        <span className="min-w-0 truncate font-medium text-ink">
-                          {document.filename}
-                        </span>
-                        <span className="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">
-                          {document.status}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {notices.length > 0 && (
-                <section className={documents.length > 0 ? 'mt-4' : ''}>
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                    Notices
-                  </h2>
-                  <ul className="mt-2 space-y-2 text-sm text-stone-600">
-                    {notices.map((notice) => (
-                      <li key={notice.id} className="flex items-start gap-2">
-                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-moss" />
-                        <span>{notice.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {documents.length === 0 && notices.length === 0 && (
-                <p className="text-sm text-stone-500">Nothing here yet.</p>
-              )}
-            </div>
-          )}
         </div>
       </div>
+
+      {menuOpen && (
+        <div
+          ref={menuPanelRef}
+          data-testid="workspace-menu-panel"
+          className="absolute right-3 top-full z-40 mt-2 max-h-[70vh] w-80 overflow-y-auto rounded-xl border border-stone-200 bg-white p-3 text-sm shadow-xl"
+        >
+          {documents.length > 0 && (
+            <section>
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                Documents ({documents.length})
+              </h2>
+              <ul className="mt-2 space-y-2">
+                {documents.map((document) => (
+                  <li
+                    key={document.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 px-3 py-2 text-sm"
+                  >
+                    <span className="min-w-0 truncate font-medium text-ink">
+                      {document.filename}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">
+                      {document.status}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {notices.length > 0 && (
+            <section className={documents.length > 0 ? 'mt-4' : ''}>
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                Notices
+              </h2>
+              <ul className="mt-2 space-y-2 text-sm text-stone-600">
+                {notices.map((notice) => (
+                  <li key={notice.id} className="flex items-start gap-2">
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-moss" />
+                    <span>{notice.message}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {documents.length === 0 && notices.length === 0 && (
+            <p className="text-sm text-stone-500">Nothing here yet.</p>
+          )}
+        </div>
+      )}
 
       {languageError && (
         <p
