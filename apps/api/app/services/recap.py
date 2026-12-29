@@ -13,7 +13,7 @@ from app.models import Document, Job, Message, Node, Workspace, utcnow
 from app.services.citations import dedupe_citations, normalize_citations
 from app.services.jobs import UnrecoverableJobError
 from app.services.sarvam import SarvamService
-from app.services.tutor import strip_cite_markers
+from app.services.citations import strip_cite_markers
 
 logger = logging.getLogger(__name__)
 

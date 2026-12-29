@@ -257,7 +257,11 @@ export default function BranchContent({
               </div>
             )}
 
-            <BranchDigest node={selectedNode} sources={nodeSources} />
+            <BranchDigest
+              node={selectedNode}
+              sources={nodeSources}
+              workspaceId={workspace.id}
+            />
 
             <SuggestedQuestions
               questions={selectedNode.suggested_questions}
@@ -305,7 +309,11 @@ export default function BranchContent({
             </div>
 
             {rootNode && (
-              <BranchDigest node={rootNode} sources={rootSources} />
+              <BranchDigest
+                node={rootNode}
+                sources={rootSources}
+                workspaceId={workspace.id}
+              />
             )}
 
             {rootNode && rootNode.suggested_questions.length > 0 && (
@@ -320,7 +328,8 @@ export default function BranchContent({
 
             <p className="text-sm text-stone-500">
               Select a branch on the map to see its hook, suggested questions,
-              and sources. Click the background to return to this overview.
+              and inline citations. Click the background to return to this
+              overview.
             </p>
 
             {recap && <RecapDisclosure recap={recap} workspace={workspace} />}

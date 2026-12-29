@@ -46,6 +46,7 @@
 | Tutor citations | Collect `data-citations`; preserve `[cite:<id>]` markers in stored assistant content; return only referenced, resolved citations in first-appearance order (reused IDs resolve from prior assistant messages); remove unknown markers; no fallback to all turn citations |
 | Ask chat | Dedicated overlay drawer (desktop) / full-screen sheet (mobile) toggled by the top-bar Ask button; not persisted, stays mounted while closed; branch panel is branch-only; branch composer is “Expand with a question” |
 | Inline citations | Sparse superscripts numbered per assistant message and grouped when adjacent; popover (desktop) / bottom sheet (mobile) shows source metadata and verbatim excerpt; legacy messages without markers show a collapsed “Sources (N)” disclosure |
+| Branch citations | Builder emits `[cite:<filename/url>]` in expanded summary/explanation/key points; expansion resolves refs to source IDs and drops unknown markers; click opens the shared citation popover/sheet; no bulk branch Sources panel; older explored nodes without markers show no citations |
 | Citation excerpts | On-demand `GET /api/workspaces/{id}/messages/{message_id}/citations/{cite_id}`: web citations return stored snippet; document citations try `citations.get` → KB search → `citations.resolve` → matched search hit content; never fabricates a quote |
 | Add document existing KB | Upload to the same KB; no agent redeploy or tutor session restart |
 | Add document web-only | Create/attach KB, redeploy builder + tutor, mode → `hybrid`, restart tutor session + `session_restarted` notice |
@@ -340,6 +341,16 @@
 - Known issues: none from this change.
 - Files changed: `apps/web/src/components/WorkspaceTopBar.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
 - Next: commit the changes.
+
+### 2026-12-29 — Inline citations in branch digest
+
+- Backend: moved shared cite-marker helpers into `services/citations.py` (`extract_cite_ids`, `strip_cite_markers`, `remove_unknown_cite_markers`, new `rewrite_cite_markers`, `find_citation_for_ref`). Builder instructions and the expand prompt now ask for inline `[cite:<filename/url>]` markers in `target_explanation`, `target_summary`, and `key_points` (sparse, after the supported claim, no Sources list, never in titles/hooks/questions). `apply_expand_patch` resolves marker refs against the turn’s normalized citations, rewrites them to `[cite:<source.id>]` using the existing/new deduped target-node `Source` rows, drops unknown markers, and stores the resolved text; guide messages strip markers. Summary length/truncation ignores marker spans.
+- Frontend: removed the collapsible `Sources · N` panel and deleted `BranchSources.tsx`; `BranchDigest` converts node sources to citations (`cite_id = source.id`) and renders superscripts in summary/key points (`InlineText` now accepts citation props) and explanation (`MarkdownText`), opening the existing citation popover/sheet on click. `buildDigestSpeech` strips cite markers before TTS.
+- Decisions: no DB migration (markers live in existing text/JSONB fields); only future expansions get branch citations — old explored nodes are not backfilled and will show no citations (per request); legacy chat `Sources (N)` disclosure is unchanged.
+- Tests: backend `test_expansion.py` passes including marker resolution/unknown-marker/summary-length coverage; frontend 103 tests pass (`npm test`); `npm run build` passes.
+- Known issues: old explored nodes have no markers and therefore no visible branch sources; marker refs are matched to the first citation alias, so multiple page citations for the same filename are not distinguished by inline markers; live Sarvam builder behavior with the new prompt was not verified in this session.
+- Files changed: `apps/api/app/services/citations.py`, `apps/api/app/services/tutor.py`, `apps/api/app/services/citation_resolution.py`, `apps/api/app/services/recap.py`, `apps/api/app/services/sarvam.py`, `apps/api/app/services/expansion.py`, `apps/api/tests/test_expansion.py`, `apps/web/src/components/BranchDigest.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/components/BranchSources.tsx` (deleted), `apps/web/src/components/MarkdownText.tsx`, `apps/web/src/components/MarkdownText.test.tsx`, `apps/web/src/components/branchDigestHelpers.ts`, `apps/web/src/components/branchDigestHelpers.test.ts`, `apps/web/src/pages/WorkspacePage.test.tsx`, `AGENTS.md`, `docs/PROGRESS.md`.
+- Next: verify live builder inline-citation behavior on a new expansion and tune prompt wording if needed.
 
 ## How to update this file
 

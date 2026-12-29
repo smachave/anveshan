@@ -185,4 +185,26 @@ describe('MarkdownText citations', () => {
     expect(future).toHaveTextContent('²')
     expect(screen.queryByText(/\[cite:/)).not.toBeInTheDocument()
   })
+
+  it('renders clickable citations in InlineText', () => {
+    const onCitationClick = vi.fn()
+    render(
+      <p>
+        <InlineText
+          text="Summary [cite:kb-1]."
+          citations={citations}
+          onCitationClick={onCitationClick}
+        />
+      </p>,
+    )
+
+    const sup = screen.getByTestId('citation-sup-kb-1')
+    expect(sup).toHaveTextContent('¹')
+    expect(screen.queryByText(/\[cite:/)).not.toBeInTheDocument()
+    fireEvent.click(sup)
+    expect(onCitationClick).toHaveBeenCalledWith(
+      ['kb-1'],
+      expect.any(HTMLElement),
+    )
+  })
 })

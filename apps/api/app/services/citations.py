@@ -1,13 +1,73 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 from app.models import Document
+
+CITE_MARKER_RE = re.compile(r"[ \t]*\[cite:[^\]]*\]")
+CITE_ID_RE = re.compile(r"\[cite:([^\]]+)\]")
+
+
+def strip_cite_markers(text: str) -> str:
+    """Remove ``[cite:<id>]`` markers and tidy the whitespace they leave."""
+    if not text:
+        return ""
+    cleaned = CITE_MARKER_RE.sub("", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r" +([.,;:!?])", r"\1", cleaned)
+    return cleaned.strip()
+
+
+def remove_unknown_cite_markers(text: str, known_ids: set[str]) -> str:
+    """Drop markers whose cite id is not in ``known_ids`` and tidy whitespace."""
+    if not text:
+        return ""
+
+    def replace(match: re.Match[str]) -> str:
+        cite_id = match.group(1).strip()
+        return match.group(0) if cite_id in known_ids else ""
+
+    cleaned = re.sub(r"[ \t]*\[cite:([^\]]*)\]", replace, text)
+    cleaned = re.sub(r"[ \t]*\[cite:[^\]]*$", "", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r" +([.,;:!?])", r"\1", cleaned)
+    return cleaned.strip()
+
+
+def extract_cite_ids(text: str) -> list[str]:
+    if not text:
+        return []
+    return [match.strip() for match in CITE_ID_RE.findall(text) if match.strip()]
+
+
+def rewrite_cite_markers(
+    text: str,
+    resolver: Callable[[str], str | None],
+) -> str:
+    """Rewrite known ``[cite:<ref>]`` markers to resolved ids and drop unknowns."""
+    if not text:
+        return ""
+
+    def replace(match: re.Match[str]) -> str:
+        prefix = match.group(1)
+        ref = match.group(2).strip()
+        resolved = resolver(ref) if ref else None
+        if not resolved:
+            return ""
+        return f"{prefix}[cite:{resolved}]"
+
+    cleaned = re.sub(r"([ \t]*)\[cite:([^\]]*)\]", replace, text)
+    cleaned = re.sub(r"[ \t]*\[cite:[^\]]*$", "", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r" +([.,;:!?])", r"\1", cleaned)
+    return cleaned.strip()
 
 
 @dataclass(frozen=True)
@@ -335,6 +395,23 @@ def resolve_ref_kinds(
                 else:
                     has_document = True
     return has_document, has_web
+
+
+def find_citation_for_ref(
+    ref: str,
+    citations: list[NormalizedCitation],
+) -> NormalizedCitation | None:
+    """Return the first citation whose aliases match a document filename or URL."""
+    normalized_ref = ref.strip().lower()
+    if not normalized_ref:
+        return None
+    for citation in citations:
+        if any(
+            _ref_matches_alias(normalized_ref, alias)
+            for alias in citation.aliases
+        ):
+            return citation
+    return None
 
 
 def select_citations_for_refs(

@@ -256,8 +256,33 @@ function renderInline(
   return nodes
 }
 
-export function InlineText({ text }: { text: string }) {
-  return <>{renderInline(text)}</>
+interface InlineTextProps {
+  text: string
+  citations?: CitationRecord[]
+  streaming?: boolean
+  onCitationClick?: (citeIds: string[], anchor: HTMLElement) => void
+}
+
+export function InlineText({
+  text,
+  citations,
+  streaming = false,
+  onCitationClick,
+}: InlineTextProps) {
+  const citationNumbers = useMemo(
+    () => getCitationNumbers(text, citations, streaming),
+    [text, citations, streaming],
+  )
+  return (
+    <>
+      {renderInline(text, {
+        citations,
+        citationNumbers,
+        streaming,
+        onCitationClick,
+      })}
+    </>
+  )
 }
 
 type Block =

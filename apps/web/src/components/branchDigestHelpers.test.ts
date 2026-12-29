@@ -49,4 +49,15 @@ describe('branchDigestHelpers', () => {
     const node = makeNode({ hook: 'Only a hook', summary: null, key_points: [] })
     expect(buildDigestSpeech(node)).toBe('Only a hook.')
   })
+
+  it('strips inline citation markers from digest speech', () => {
+    const node = makeNode({
+      hook: 'Capturing sunlight [cite:source-1]',
+      summary: 'Light reactions happen in the thylakoid [cite:source-2].',
+      key_points: ['Produces ATP [cite:source-2]'],
+    })
+    expect(buildDigestSpeech(node)).toBe(
+      'Capturing sunlight. Light reactions happen in the thylakoid. Produces ATP.',
+    )
+  })
 })

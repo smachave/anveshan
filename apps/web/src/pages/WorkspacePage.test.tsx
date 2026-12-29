@@ -506,17 +506,14 @@ describe('WorkspacePage', () => {
     expect(panel).toHaveTextContent(
       'Explanation and key points will appear here after you explore this branch.',
     )
-    expect(panel).toHaveTextContent('biology-notes.pdf')
-    expect(panel).toHaveTextContent('Page 4')
-    expect(panel).toHaveTextContent(
-      'Light reactions occur in the thylakoid membrane.',
-    )
+    expect(within(panel).queryByTestId('branch-sources')).not.toBeInTheDocument()
+    expect(panel).not.toHaveTextContent('biology-notes.pdf')
 
     fireEvent.click(within(panel).getByTestId('branch-focus-button'))
     fireEvent.click(screen.getByTestId('mindmap-parent-button'))
     expect(panel).toHaveTextContent('How plants turn sunlight into food.')
     expect(panel).toHaveTextContent('Why is photosynthesis important?')
-    expect(panel).toHaveTextContent('Photosynthesis - NCBI')
+    expect(within(panel).queryByTestId('branch-sources')).not.toBeInTheDocument()
   })
 
   it('scrolls the branch pane to the top when switching branches', async () => {
@@ -573,15 +570,16 @@ describe('WorkspacePage', () => {
     expect(panel).not.toHaveTextContent('$E=mc^2$')
   })
 
-  it('shows explanation, key points, sources, and suggested questions for an explored branch', async () => {
+  it('shows explanation, key points, inline citations, and suggested questions for an explored branch', async () => {
     const root = makeNode('node-root', 'Photosynthesis', 0, null, {
       hook: 'How plants turn sunlight into food.',
     })
     const branch = makeNode('node-1', 'Light Reactions', 1, 'node-root', {
       hook: 'Capturing sunlight in the thylakoid.',
+      summary: 'Light reactions capture sunlight [cite:source-2].',
       explanation:
-        '## Light reactions\n\nThey happen in the **thylakoid** membrane.',
-      key_points: ['Captures sunlight', 'Produces ATP'],
+        '## Light reactions\n\nThey happen in the **thylakoid** membrane [cite:source-2].',
+      key_points: ['Captures sunlight [cite:source-2]', 'Produces ATP'],
       suggested_questions: ['What is the electron transport chain?'],
       explored_at: '2026-12-25T00:05:00Z',
     })
@@ -599,8 +597,19 @@ describe('WorkspacePage', () => {
     expect(panel).toHaveTextContent('thylakoid')
     expect(panel).toHaveTextContent('Captures sunlight')
     expect(panel).toHaveTextContent('Produces ATP')
-    expect(panel).toHaveTextContent('biology-notes.pdf')
-    expect(panel).toHaveTextContent('Page 4')
+    expect(panel).not.toHaveTextContent('[cite:')
+    expect(within(panel).queryByTestId('branch-sources')).not.toBeInTheDocument()
+    const sups = within(panel).getAllByTestId('citation-sup-source-2')
+    expect(sups.length).toBeGreaterThan(0)
+    fireEvent.click(sups[0])
+    const popover = await screen.findByTestId('citation-popover')
+    expect(popover).toHaveTextContent('biology-notes.pdf')
+    expect(popover).toHaveTextContent('Page 4')
+    expect(popover).toHaveTextContent(
+      'Light reactions occur in the thylakoid membrane.',
+    )
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('citation-popover')).not.toBeInTheDocument()
     expect(panel).toHaveTextContent('Explored')
     expect(panel).toHaveTextContent('Go deeper')
     expect(
@@ -641,12 +650,8 @@ describe('WorkspacePage', () => {
     fireEvent.click(within(explanation).getByText('Read full explanation'))
     expect(explanation).toHaveAttribute('open')
 
-    const sources = within(panel).getByTestId('branch-sources')
-    expect(sources).not.toHaveAttribute('open')
-    expect(sources).toHaveTextContent('biology-notes.pdf')
-    expect(sources).toHaveTextContent('Page 4')
-    fireEvent.click(within(sources).getByText('Sources · 1'))
-    expect(sources).toHaveAttribute('open')
+    expect(within(panel).queryByTestId('branch-sources')).not.toBeInTheDocument()
+    expect(within(panel).queryByText(/Sources ·/)).not.toBeInTheDocument()
   })
 
   it('keeps the current view mode when clicking a node in focus mode', async () => {

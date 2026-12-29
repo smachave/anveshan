@@ -46,6 +46,9 @@ For action="expand":
 - key_points must contain 0 to 5 items.
 - children must contain 0 to 5 direct children only.
 - suggested_questions must contain 0 to 4 items.
+- Cite source-dependent claims inline in target_explanation, target_summary, and key_points with [cite:<ref>] markers, where <ref> is the exact document filename/title or web URL you used (the same values as source_refs).
+- Place each marker immediately after the supported sentence or clause. Keep citations sparse, cite only claims that depend on a source, and never invent refs.
+- Do not add a separate Sources list, and do not put [cite:...] markers in titles, hooks, or suggested_questions.
 
 Use the attached knowledge base when it is available. Ground claims in the sources
 and put document filenames/titles or web URLs in source_refs. Keep hooks short and

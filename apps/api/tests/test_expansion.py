@@ -163,6 +163,14 @@ def test_normalize_summary_cuts_at_last_sentence_boundary_under_limit():
     assert len(_normalize_summary(long_single)) == 400
 
 
+def test_normalize_summary_ignores_cite_markers_for_length():
+    marker = "[cite:https://example.com/a-very-long-source-url]"
+    text = ("a" * 395) + " " + marker
+    normalized = _normalize_summary(text)
+    assert normalized == text
+    assert normalized.endswith(marker)
+
+
 def test_derive_summary_takes_first_two_sentences():
     explanation = (
         "## Heading\n\nFirst sentence here. Second sentence here. "
@@ -765,6 +773,79 @@ def test_expand_source_deduplication(
     # No per-child refs: all deduped turn citations are attached.
     assert len(child_b_sources) == 2
     assert {source["kind"] for source in child_b_sources} == {"document", "web"}
+
+
+def test_expand_resolves_inline_citation_markers_to_source_ids(
+    client, session_factory, storage, fake_sarvam
+):
+    workspace_id, _root, branches, _snapshot = _setup_ready_workspace(
+        client, session_factory, storage, fake_sarvam
+    )
+    target = branches[0]
+    fake_sarvam.builder_output = _expand_patch(
+        target["id"],
+        explanation=(
+            "Plants make food [cite:notes.txt]. "
+            "Extra detail [cite:https://example.com/extra]. "
+            "Unknown claim [cite:missing.txt]."
+        ),
+        summary="Plants make food [cite:notes.txt].",
+        key_points=[
+            "Uses sunlight [cite:notes.txt]",
+            "Unresolved [cite:made-up]",
+        ],
+        children=[],
+    )
+    fake_sarvam.builder_citations = [
+        {
+            "cite_id": "kb-1",
+            "type": "kb",
+            "label": "notes.txt",
+            "page": 1,
+        },
+        {
+            "cite_id": "web-1",
+            "type": "web",
+            "url": "https://example.com/extra",
+            "title": "Extra",
+            "snippet": "Extra context.",
+        },
+    ]
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/expand",
+        json={"node_id": target["id"]},
+    )
+    job_id = response.json()["job_id"]
+    _run_job(job_id, session_factory, fake_sarvam, storage)
+
+    snapshot = client.get(f"/api/workspaces/{workspace_id}").json()
+    target_sources = [
+        source for source in snapshot["sources"] if source["node_id"] == target["id"]
+    ]
+    document_source = next(
+        source for source in target_sources if source["kind"] == "document"
+    )
+    web_source = next(source for source in target_sources if source["kind"] == "web")
+    assert len(target_sources) == 2
+
+    updated = next(node for node in snapshot["nodes"] if node["id"] == target["id"])
+    assert updated["explanation"] == (
+        f"Plants make food [cite:{document_source['id']}]. "
+        f"Extra detail [cite:{web_source['id']}]. Unknown claim."
+    )
+    assert updated["summary"] == f"Plants make food [cite:{document_source['id']}]."
+    assert updated["key_points"] == [
+        f"Uses sunlight [cite:{document_source['id']}]",
+        "Unresolved",
+    ]
+
+    guide = snapshot["messages"][-1]
+    assert guide["role"] == "assistant"
+    assert "[cite:" not in guide["content"]
+
+    prompt = fake_sarvam.calls_of("run_structured_turn")[-1]["input"]
+    assert "[cite:<ref>]" in prompt
+    assert "Do not add a separate Sources list" in prompt
 
 
 def test_expand_job_enforces_depth_five(

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -20,7 +19,13 @@ from app.models import (
     WorkspaceEvent,
     utcnow,
 )
-from app.services.citations import dedupe_citations, normalize_citations
+from app.services.citations import (
+    dedupe_citations,
+    extract_cite_ids,
+    normalize_citations,
+    remove_unknown_cite_markers,
+    strip_cite_markers,
+)
 from app.services.sarvam import SarvamService
 
 logger = logging.getLogger(__name__)
@@ -35,42 +40,6 @@ MAX_MAP_OUTLINE_CHARS = 3000
 RECENT_MESSAGE_LIMIT = 8
 MAX_SEED_HOOK_CHARS = 160
 MAX_SEED_MESSAGE_CHARS = 300
-
-CITE_MARKER_RE = re.compile(r"[ \t]*\[cite:[^\]]*\]")
-CITE_ID_RE = re.compile(r"\[cite:([^\]]+)\]")
-
-
-def strip_cite_markers(text: str) -> str:
-    """Remove ``[cite:<id>]`` markers and tidy the whitespace they leave."""
-    if not text:
-        return ""
-    cleaned = CITE_MARKER_RE.sub("", text)
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    cleaned = re.sub(r" +([.,;:!?])", r"\1", cleaned)
-    return cleaned.strip()
-
-
-def remove_unknown_cite_markers(text: str, known_ids: set[str]) -> str:
-    """Drop markers whose cite id is not in ``known_ids`` and tidy whitespace."""
-    if not text:
-        return ""
-
-    def replace(match: re.Match[str]) -> str:
-        cite_id = match.group(1).strip()
-        return match.group(0) if cite_id in known_ids else ""
-
-    cleaned = re.sub(r"[ \t]*\[cite:([^\]]*)\]", replace, text)
-    cleaned = re.sub(r"[ \t]*\[cite:[^\]]*$", "", cleaned)
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    cleaned = re.sub(r" +([.,;:!?])", r"\1", cleaned)
-    return cleaned.strip()
-
-
-def extract_cite_ids(text: str) -> list[str]:
-    if not text:
-        return []
-    return [match.strip() for match in CITE_ID_RE.findall(text) if match.strip()]
-
 
 class CiteMarkerPassThrough:
     """Streaming-safe pass-through for ``[cite:<id>]`` markers.

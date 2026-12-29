@@ -24,8 +24,11 @@ from app.models import (
 from app.schemas.map import ChildBranch, MapPatch
 from app.services.citations import (
     NormalizedCitation,
+    find_citation_for_ref,
     normalize_citations,
+    rewrite_cite_markers,
     select_citations_for_refs,
+    strip_cite_markers,
 )
 from app.services.jobs import UnrecoverableJobError
 from app.services.map_builder import (
@@ -51,6 +54,7 @@ _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _EMPHASIS_RE = re.compile(r"(?<!\w)(\*\*|__|\*|_)(.+?)\1(?!\w)")
 _SENTENCE_BOUNDARY_RE = re.compile(r"[.!?।]")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।])\s+")
+_CITE_SPAN_RE = re.compile(r"\[cite:[^\]]*\]")
 
 
 def _strip_inline_markdown(text: str) -> str:
@@ -68,19 +72,45 @@ def _strip_inline_markdown(text: str) -> str:
     return " ".join(" ".join(lines).split())
 
 
+def _visible_chars_and_indices(text: str) -> tuple[str, list[int]]:
+    """Return text without cite markers and the original end index of each char."""
+    chars: list[str] = []
+    indices: list[int] = []
+    index = 0
+    while index < len(text):
+        marker = _CITE_SPAN_RE.match(text, index)
+        if marker:
+            index = marker.end()
+            continue
+        chars.append(text[index])
+        indices.append(index + 1)
+        index += 1
+    return "".join(chars), indices
+
+
 def _normalize_summary(text: str | None) -> str:
     cleaned = _strip_inline_markdown(text or "")
     if not cleaned:
         return ""
-    if len(cleaned) <= MAX_SUMMARY_CHARS:
+    visible, indices = _visible_chars_and_indices(cleaned)
+    if len(visible) <= MAX_SUMMARY_CHARS:
         return cleaned
-    window = cleaned[:MAX_SUMMARY_CHARS]
+    window = visible[:MAX_SUMMARY_CHARS]
     last_boundary = -1
     for match in _SENTENCE_BOUNDARY_RE.finditer(window):
         last_boundary = match.end()
     if last_boundary > 0:
-        return window[:last_boundary].strip()
-    return window.rstrip()
+        cut = indices[last_boundary - 1]
+        while True:
+            probe = cut
+            while probe < len(cleaned) and cleaned[probe] in " \t":
+                probe += 1
+            marker = _CITE_SPAN_RE.match(cleaned, probe)
+            if marker is None:
+                break
+            cut = marker.end()
+        return cleaned[:cut].strip()
+    return cleaned[: indices[MAX_SUMMARY_CHARS - 1]].rstrip()
 
 
 def _derive_summary(explanation: str) -> str:
@@ -261,7 +291,7 @@ def build_expand_prompt(
             f"- target_node_id: \"{target_node.id}\" (must match exactly).",
             "- root: null.",
             "- target_explanation: a concise explanation of the target node (Markdown allowed).",
-            "- target_summary: a 1-2 sentence plain-text summary of the explanation (no Markdown, under 400 characters).",
+            "- target_summary: a 1-2 sentence plain-text summary of the explanation (no Markdown, under 400 characters; inline [cite:<ref>] markers allowed).",
             "- key_points: 0 to 5 short key points.",
             "- children: 0 to 5 direct children only. Each child has title, hook (a one-line "
             "teaser), 0 to 4 suggested_questions, and source_refs.",
@@ -277,6 +307,13 @@ def build_expand_prompt(
             "- Cite sources in source_refs. For document sources, put the document filename in "
             "source_refs.ref; for web sources, put the exact URL you used. Never invent URLs "
             "or sources.",
+            "- For target_explanation, target_summary, and key_points, cite source-dependent "
+            "claims inline with [cite:<ref>] markers. Use the exact document filename/title "
+            "or web URL as <ref> (the same values as source_refs), place the marker "
+            "immediately after the supported sentence or clause, keep citations sparse, and "
+            "never invent refs.",
+            "- Do not add a separate Sources list, and do not put citation markers in titles, "
+            "hooks, or suggested questions.",
             f"- Write all explanations, key points, titles, hooks, and suggested questions in "
             f"{language_label}.",
         ]
@@ -310,14 +347,23 @@ def _source_dedupe_key(
     )
 
 
-def _existing_source_keys(db: Session, node_id: Any) -> set[tuple[str, str, str]]:
+def _citation_source_key(citation: NormalizedCitation) -> tuple[str, str, str]:
+    return _source_dedupe_key(
+        citation.kind, citation.url, citation.title, citation.quote
+    )
+
+
+def _existing_sources_by_key(
+    db: Session, node_id: Any
+) -> dict[tuple[str, str, str], Source]:
     sources = db.scalars(
         select(Source).where(Source.node_id == node_id)
     ).all()
-    return {
-        _source_dedupe_key(source.kind, source.url, source.title, source.quote)
-        for source in sources
-    }
+    mapping: dict[tuple[str, str, str], Source] = {}
+    for source in sources:
+        key = _source_dedupe_key(source.kind, source.url, source.title, source.quote)
+        mapping.setdefault(key, source)
+    return mapping
 
 
 def _create_sources_deduped(
@@ -325,18 +371,15 @@ def _create_sources_deduped(
     workspace_id: Any,
     node: Node,
     citations: list[NormalizedCitation],
-    existing_keys: set[tuple[str, str, str]],
-) -> int:
+    existing_sources: dict[tuple[str, str, str], Source],
+) -> tuple[int, dict[int, Source]]:
     created = 0
+    by_citation: dict[int, Source] = {}
     for citation in citations:
-        key = _source_dedupe_key(
-            citation.kind, citation.url, citation.title, citation.quote
-        )
-        if key in existing_keys:
-            continue
-        existing_keys.add(key)
-        db.add(
-            Source(
+        key = _citation_source_key(citation)
+        source = existing_sources.get(key)
+        if source is None:
+            source = Source(
                 workspace_id=workspace_id,
                 node_id=node.id,
                 kind=citation.kind,
@@ -347,9 +390,13 @@ def _create_sources_deduped(
                 quote=citation.quote,
                 verified=True,
             )
-        )
-        created += 1
-    return created
+            db.add(source)
+            existing_sources[key] = source
+            created += 1
+        by_citation[id(citation)] = source
+    if created:
+        db.flush()
+    return created, by_citation
 
 
 def build_expand_guide_message(target_title: str, patch: MapPatch) -> str:
@@ -364,7 +411,7 @@ def build_expand_guide_message(target_title: str, patch: MapPatch) -> str:
         lines.extend(
             f"• {child.title} — {child.hook}" for child in patch.children
         )
-    return "\n".join(lines).strip()
+    return strip_cite_markers("\n".join(lines))
 
 
 def apply_expand_patch(
@@ -383,13 +430,6 @@ def apply_expand_patch(
     now = utcnow()
 
     try:
-        target_node.explanation = patch.target_explanation
-        target_node.summary = patch.target_summary
-        target_node.key_points = list(patch.key_points)
-        target_node.suggested_questions = list(patch.suggested_questions)
-        target_node.explored_at = now
-        target_node.updated_at = now
-
         next_sort_order = (
             max((child.sort_order for child in existing_children), default=-1) + 1
         )
@@ -414,11 +454,35 @@ def apply_expand_patch(
             child_nodes.append(child_node)
         db.flush()
 
-        source_count = 0
-        target_source_keys = _existing_source_keys(db, target_node.id)
-        source_count += _create_sources_deduped(
-            db, workspace.id, target_node, normalized, target_source_keys
+        target_sources = _existing_sources_by_key(db, target_node.id)
+        source_count, source_by_citation = _create_sources_deduped(
+            db, workspace.id, target_node, normalized, target_sources
         )
+
+        def resolve_ref(ref: str) -> str | None:
+            citation = find_citation_for_ref(ref, normalized)
+            if citation is None:
+                return None
+            source = source_by_citation.get(id(citation))
+            return str(source.id) if source is not None else None
+
+        explanation = rewrite_cite_markers(
+            patch.target_explanation or "", resolve_ref
+        )
+        summary = rewrite_cite_markers(patch.target_summary or "", resolve_ref)
+        key_points: list[str] = []
+        for point in patch.key_points:
+            rewritten = rewrite_cite_markers(point, resolve_ref)
+            if rewritten:
+                key_points.append(rewritten)
+
+        target_node.explanation = explanation
+        target_node.summary = summary or _derive_summary(explanation)
+        target_node.key_points = key_points
+        target_node.suggested_questions = list(patch.suggested_questions)
+        target_node.explored_at = now
+        target_node.updated_at = now
+
         for child, child_node in zip(patch.children, child_nodes, strict=True):
             if child.source_refs:
                 child_citations = select_citations_for_refs(
@@ -428,13 +492,14 @@ def apply_expand_patch(
                     child_citations = normalized
             else:
                 child_citations = normalized
-            source_count += _create_sources_deduped(
+            child_source_count, _ = _create_sources_deduped(
                 db,
                 workspace.id,
                 child_node,
                 child_citations,
-                set(),
+                {},
             )
+            source_count += child_source_count
 
         db.add(
             MapEvent(

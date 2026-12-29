@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.models import Document, Message, Workspace
 from app.schemas.workspace import CitationResolutionRead
 from app.services.sarvam import SarvamService
-from app.services.tutor import strip_cite_markers
+from app.services.citations import strip_cite_markers
 
 logger = logging.getLogger(__name__)
 

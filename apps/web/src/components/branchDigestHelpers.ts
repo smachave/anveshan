@@ -1,4 +1,5 @@
 import type { NodeRecord } from '../types'
+import { stripCiteMarkers } from './citations'
 
 export function getDigestSummary(node: NodeRecord): string {
   return node.summary?.trim() || node.hook
@@ -10,7 +11,7 @@ function ensureSentence(text: string): string {
 
 export function buildDigestSpeech(node: NodeRecord): string {
   const parts = [node.hook, node.summary ?? '', ...node.key_points]
-    .map((part) => part.trim())
+    .map((part) => stripCiteMarkers(part.trim()))
     .filter(Boolean)
   return parts.map(ensureSentence).join(' ')
 }
