@@ -7,7 +7,7 @@
 - **Vercel project:** `anveshan` (team `saurabh-20a5`, Hobby plan)
 - **Worker daemon:** `worker`, 1 instance in `sin1`, status `ready`
 - **Demo workspace:** https://anveshan-livid.vercel.app/workspaces/2a79ef7b-46b8-4679-b791-6bcff2ae4421 (12 nodes, 61 sources; cookie jar in gitignored `apps/api/scripts/.demo_session.json`)
-- **Next step:** Apply migration `c4e8a1f2b7d3` and run the summary backfill on Neon `main` before the next production deploy; update Vercel `SARVAM_BUILDER_MODEL` to `deepseekv4.1-flash-1214` (or remove the override) and backfill existing builder agents if desired. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
+- **Next step:** Apply migrations `c4e8a1f2b7d3` and `5a7c9e1f3b62` (and run the summary backfill) on Neon `main` before the next production deploy; update Vercel `SARVAM_BUILDER_MODEL` to `deepseekv4.1-flash-1214` (or remove the override) and backfill existing builder agents if desired. Follow-up work: UI localization, all 22 languages, quiz/spaced repetition, sharing, real auth.
 
 ## Locked decisions
 
@@ -54,8 +54,6 @@
 | Voice limits | STT 10 MB server limit + 60s client auto-stop; TTS 1,500 chars after Markdown strip; optional `workspace_id` for workspace speaker |
 | Session reset banner | Client-side dismissal stored in `localStorage` keyed by workspace |
 | Tutor stream errors | SSE `error` event; user message kept, no partial assistant message saved |
-| Recap storage | Assistant message with `messages.kind="recap"` (migration `9b2f4c7a1d10`); snapshot includes latest `recap` with parsed summary + recall questions |
-| Recap execution | Fresh tutor session per recap job, deleted best-effort; failures are non-fatal and add a notice |
 | Production storage | Vercel Blob private store via `vercel-blob` sync SDK; `BLOB_READ_WRITE_TOKEN` required in production; local filesystem in development |
 | Production upload limit | 4 MB document limit in production (Vercel Function 4.5 MB body limit); 20 MB in development; client uploads not implemented |
 | Vercel deployment | Project `anveshan` (team `saurabh-20a5`), production URL https://anveshan-livid.vercel.app, API + daemon in `sin1`, Services + Daemons beta worked (no fallback) |
@@ -71,7 +69,7 @@
 - `turns.get().output_citations` is not populated for non-structured tutor/web/hybrid turns; collect citations from `data-citations` events and `data-output.data.citations`.
 - Vercel Services and Daemons are beta; they worked on the Hobby plan for this deployment (daemon 1 instance in `sin1`). Local `vercel build` on Windows can fail with an EPERM symlink error in the Vercel CLI cache; use remote build (`vercel --prod`) or a non-Windows environment.
 - Production document uploads are limited to 4 MB because Vercel Functions cap request bodies at 4.5 MB. Client-side direct-to-Blob uploads were not implemented for the MVP.
-- Worker handles `bootstrap_workspace`, `expand_node`, `add_document`, `delete_document`, and `recap`.
+- Worker handles `bootstrap_workspace`, `expand_node`, `add_document`, and `delete_document`.
 - Workspace page polls while workspace status is `queued`/`provisioning`/`ingesting`/`building_map` or an `active_job` exists; `ready` is the terminal success state.
 - Builder tends to add children even for simple follow-up questions; the “0 children when no new sub-topic” instruction is not reliably followed (live follow-up added 4 children). Consider stronger prompt wording or a server-side heuristic in a later phase.
 - Existing workspaces keep their already-provisioned builder agent model; only new workspaces (and workspaces whose agents are re-applied when adding a document) pick up `deepseekv4.1-flash-1214`. A backfill script has not been added yet.
@@ -372,6 +370,17 @@
 - Known issues: overview cards render twice (visible + hidden measurement layer), and a font-load height change can trigger one relayout/refit after first paint.
 - Files changed: `apps/web/src/components/NodeCard.tsx`, `apps/web/src/components/NodeCard.test.tsx`, `apps/web/src/components/OverviewNodeMeasurer.tsx` (new), `apps/web/src/components/WholeMapView.tsx`, `apps/web/src/components/WholeMapView.test.tsx` (new), `apps/web/src/components/wholeMapLayout.ts`, `apps/web/src/components/wholeMapLayout.test.ts`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
 - Next: visually verify a whole map with very long titles in the browser.
+
+### 2026-12-29 — Remove the recap feature
+
+- Removed the recap feature end to end: deleted `app/services/recap.py` (summary + recall questions generation), the `recap` worker handler and non-fatal job handling, `POST /api/workspaces/{id}/recap`, `RecapRead` and `WorkspaceSnapshot.recap`, the top-bar `Recap` button and its progress/error/retry UI, the `RecapDisclosure`/recall-questions card, `requestRecap`, `RecapRecord`, and the recap frontend tests. Dropped `messages.kind` (only ever used for recap) from the `Message` model and `MessageRead`.
+- Added migration `5a7c9e1f3b62`: deletes existing `kind='recap'` messages, deletes queued/running `recap` jobs (so they cannot fail as an unknown job type and mark a workspace `error` after deploy), and drops `messages.kind` (downgrade re-adds the nullable column). Applied to Neon `dev`.
+- Updated README, `docs/architecture.md`, and `AGENTS.md` current-state references.
+- Decisions: remove the whole recap feature including stored recap messages; leave completed/failed `recap` job rows as history (their `result` JSONB still holds the old recap text); keep `SarvamService` tutor session methods unchanged.
+- Tests: backend 125 tests pass (`uv run pytest`); frontend 110 tests pass (`npm test`); `npm run build` passes.
+- Known issues: existing recap data in completed/failed `jobs.result` rows is not deleted; migration `5a7c9e1f3b62` still needs to be applied to Neon `main` before the next production deploy.
+- Files changed: `apps/api/app/models/message.py`, `apps/api/app/routers/workspaces.py`, `apps/api/app/schemas/workspace.py`, `apps/api/app/services/jobs.py`, `apps/api/app/services/recap.py` (deleted), `apps/api/app/worker.py`, `apps/api/alembic/versions/5a7c9e1f3b62_remove_recap_feature.py` (new), `apps/api/tests/test_recap.py` (deleted), `apps/web/src/api/client.ts`, `apps/web/src/types/index.ts`, `apps/web/src/components/WorkspaceTopBar.tsx`, `apps/web/src/components/StatusOverlay.tsx`, `apps/web/src/components/BranchContent.tsx`, `apps/web/src/components/BranchPanel.tsx`, `apps/web/src/components/BranchSheet.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/pages/WorkspacePage.test.tsx`, `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/PROGRESS.md`.
+- Next: commit the changes; apply migration `5a7c9e1f3b62` on Neon `main` before the next production deploy.
 
 ## How to update this file
 

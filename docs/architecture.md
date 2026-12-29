@@ -79,7 +79,7 @@ Each workspace has its own `builder` and `tutor` agent because `output_schema` i
 | Agent | Purpose | Model | Web search | Output |
 |---|---|---|---|---|
 | `builder` | Initial map and branch expansion | `deepseekv4.1-flash-1214` | Off for document-only; on for web/hybrid | Structured `MapPatch` |
-| `tutor` | General chat, recap, conversational help | `sarvam-105b` | Same as builder | Streaming text |
+| `tutor` | General chat, conversational help | `sarvam-105b` | Same as builder | Streaming text |
 
 Builder settings:
 
@@ -101,7 +101,7 @@ Tutor settings:
 - Built-in tools: same as builder
 - No `output_schema`
 
-Builder sessions are created fresh per attempt and deleted best-effort after the turn; they are not stored in `sarvam_sessions`. Tutor sessions are persisted: one active tutor session per workspace (partial unique index). A recap runs the tutor agent in a fresh session and deletes it best-effort.
+Builder sessions are created fresh per attempt and deleted best-effort after the turn; they are not stored in `sarvam_sessions`. Tutor sessions are persisted: one active tutor session per workspace (partial unique index).
 
 ## MapPatch contract
 
@@ -226,7 +226,6 @@ Unique constraint: `(workspace_id, parent_id, title_normalized)`.
 
 - `id`, `workspace_id` → `workspaces.id`, `node_id` nullable
 - `role`: `user` | `assistant` | `system`
-- `kind` nullable (`"recap"` for recap messages)
 - `content`, `citations` JSONB default `[]`
 - `created_at`
 
@@ -244,7 +243,7 @@ Partial unique index: one `active` tutor session per workspace.
 ### `jobs`
 
 - `id`, `workspace_id` nullable → `workspaces.id`
-- `type`: `bootstrap_workspace` | `add_document` | `delete_document` | `expand_node` | `recap`
+- `type`: `bootstrap_workspace` | `add_document` | `delete_document` | `expand_node`
 - `status`: `queued` | `running` | `done` | `failed`
 - `payload` JSONB, `result` JSONB nullable
 - `error_message` nullable

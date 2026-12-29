@@ -24,7 +24,7 @@ Anveshan is a two-app repo: `apps/web` (React/Vite/TS) and `apps/api` (FastAPI +
 
 ## Architecture and change map
 - Backend is sync SQLAlchemy 2.0 + psycopg v3; worker is a Postgres `jobs` queue (`FOR UPDATE SKIP LOCKED`). API enqueues, worker executes; one active job per workspace (DB partial unique index, API returns 409).
-- Add job types in `app/worker.py:default_handlers` plus a handler service; add to `NON_FATAL_JOB_TYPES` in `app/services/jobs.py` if failure should leave the workspace `ready` with a notice. `bootstrap_workspace` is fatal; `expand_node`, `add_document`, `delete_document`, `recap` are non-fatal.
+- Add job types in `app/worker.py:default_handlers` plus a handler service; add to `NON_FATAL_JOB_TYPES` in `app/services/jobs.py` if failure should leave the workspace `ready` with a notice. `bootstrap_workspace` is fatal; `expand_node`, `add_document`, `delete_document` are non-fatal.
 - Map patches are validated server-side and applied atomically; never persist partial nodes. Dedupe, depth-5, and 80-node limits live in `services/map_builder.py` and `services/expansion.py`.
 - Node TL;DR: `nodes.summary` (nullable plain text, ≤400 chars) is generated on expand from `MapPatch.target_summary` with a deterministic `_derive_summary(explanation)` fallback, exposed as `NodeRead.summary`, and backfilled for existing explored nodes with `cd apps/api && uv run python -m app.scripts.backfill_summaries`. Initial maps must have `target_summary=null`; new children start with `summary=None`.
 - Auth is an anonymous signed cookie (`anveshan_session`). Scope every workspace query through `get_owned_workspace`/the current user; other users' workspaces return 404.

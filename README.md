@@ -22,9 +22,9 @@ vercel.json     Vercel Services (web + api) and Daemon (worker) configuration
 
 ## Architecture summary
 
-- **Frontend:** React + Vite + TypeScript + Tailwind + `@xyflow/react`. The workspace is a full-viewport shell: `WorkspaceTopBar`, full-bleed `MindMapCanvas` with focus and whole-map views, overlay `BranchPanel` (desktop) / `BranchSheet` (mobile), `WorkspacesSidebar`, and a digest-first branch panel with streaming tutor chat, voice controls, and recap.
+- **Frontend:** React + Vite + TypeScript + Tailwind + `@xyflow/react`. The workspace is a full-viewport shell: `WorkspaceTopBar`, full-bleed `MindMapCanvas` with focus and whole-map views, overlay `BranchPanel` (desktop) / `BranchSheet` (mobile), `WorkspacesSidebar`, and a digest-first branch panel with streaming tutor chat and voice controls.
 - **API:** FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2. Anonymous signed cookie auth (`anveshan_session`); every workspace query is scoped to the current user.
-- **Worker:** Postgres-backed `jobs` queue (`FOR UPDATE SKIP LOCKED`), handling `bootstrap_workspace`, `expand_node`, `add_document`, and `recap`. Runs locally as a process and in production as a Vercel Daemon in `sin1`.
+- **Worker:** Postgres-backed `jobs` queue (`FOR UPDATE SKIP LOCKED`), handling `bootstrap_workspace`, `expand_node`, `add_document`, and `delete_document`. Runs locally as a process and in production as a Vercel Daemon in `sin1`.
 - **Sarvam:** Per-workspace builder (`deepseekv4.1-flash-1214`, structured `MapPatch`) and tutor (`sarvam-105b`, streaming) agents attached to the workspace knowledge base; `saaras:v4` STT and `bulbul:v4-flash` TTS.
 - **Storage:** Local filesystem in development; private Vercel Blob in production. Uploads are staged there until the worker uploads them to the Sarvam knowledge base, then the staged file is deleted.
 - **Database:** Neon Postgres. `dev` branch for local development, `main` branch for production.
@@ -121,14 +121,13 @@ CI runs the same suites on every pull request and push to `master`: API tests ag
 | `GET` | `/api/health` | Health check |
 | `POST` | `/api/workspaces` | Create workspace (multipart: `mode`, `language_code`, `title?`, `prompt?`, `file?`) |
 | `GET` | `/api/workspaces` | List current user's workspaces (includes `node_count`) |
-| `GET` | `/api/workspaces/{id}` | Snapshot: workspace, documents, nodes, sources, messages, active/last job, notices, session, recap |
+| `GET` | `/api/workspaces/{id}` | Snapshot: workspace, documents, nodes, sources, messages, active/last job, notices, session |
 | `PATCH` | `/api/workspaces/{id}` | Update title, language_code, tts_speaker |
 | `POST` | `/api/workspaces/{id}/retry` | Re-enqueue `bootstrap_workspace` for an `error` or legacy `provisioned` workspace |
 | `DELETE` | `/api/workspaces/{id}` | Delete Sarvam resources, stored files, and DB rows; `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/documents` | Add a document (multipart `file`); enqueue `add_document`; `202 {job_id, session_will_restart}` |
 | `DELETE` | `/api/workspaces/{id}/documents/{document_id}` | Remove a document from the KB; enqueue `delete_document`; `202 {job_id}`, `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/expand` | Enqueue `expand_node` (`{node_id, question?}`); `202 {job_id}`, `409` if a job is active |
-| `POST` | `/api/workspaces/{id}/recap` | Enqueue `recap` for explored branches; `202 {job_id}`, `400` if nothing explored, `409` if a job is active |
 | `POST` | `/api/workspaces/{id}/ask` | Stream tutor SSE (`{message, node_id?}`); `409` if a job is active |
 | `GET` | `/api/workspaces/{id}/messages/{message_id}/citations/{cite_id}` | Resolve one citation excerpt on demand (web snippet or document chunk via Sarvam) |
 | `POST` | `/api/voice/transcribe` | Multipart `audio` + optional `language_code`; returns `{transcript, language_code}` |
