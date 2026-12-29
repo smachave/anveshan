@@ -12,6 +12,7 @@ interface NodeCardProps {
   isNew?: boolean
   actionsDisabled?: boolean
   fluid?: boolean
+  measurement?: boolean
   onSelect?: (nodeId: string) => void
   onExplore?: (nodeId: string) => void
 }
@@ -21,13 +22,13 @@ interface NodeCardProps {
 export const NODE_CARD_SIZES = {
   center: { width: 260, minHeight: 152 },
   child: { width: 200, minHeight: 108 },
-  overview: { width: 184, height: 72 },
+  overview: { width: 184, minHeight: 72 },
 } as const
 
 const SIZE_CLASSES: Record<NodeCardVariant, string> = {
   center: 'min-h-[152px] w-[260px]',
   child: 'min-h-[108px] w-[200px]',
-  overview: 'h-[72px] w-[184px]',
+  overview: 'min-h-[72px] w-[184px]',
 }
 
 export default function NodeCard({
@@ -39,6 +40,7 @@ export default function NodeCard({
   isNew = false,
   actionsDisabled = false,
   fluid = false,
+  measurement = false,
   onSelect,
   onExplore,
 }: NodeCardProps) {
@@ -55,26 +57,38 @@ export default function NodeCard({
 
   return (
     <div
-      data-testid={`mindmap-node-${node.id}`}
+      data-testid={measurement ? undefined : `mindmap-node-${node.id}`}
       data-variant={variant}
-      role="button"
-      tabIndex={0}
-      aria-pressed={selected}
-      aria-label={`${isRoot ? 'Root' : 'Branch'}: ${node.title}`}
-      title={node.title}
-      onClick={(event) => {
-        event.stopPropagation()
-        onSelect?.(node.id)
-      }}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) {
-          return
-        }
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onSelect?.(node.id)
-        }
-      }}
+      role={measurement ? undefined : 'button'}
+      tabIndex={measurement ? undefined : 0}
+      aria-pressed={measurement ? undefined : selected}
+      aria-label={
+        measurement
+          ? undefined
+          : `${isRoot ? 'Root' : 'Branch'}: ${node.title}`
+      }
+      title={measurement ? undefined : node.title}
+      onClick={
+        measurement
+          ? undefined
+          : (event) => {
+              event.stopPropagation()
+              onSelect?.(node.id)
+            }
+      }
+      onKeyDown={
+        measurement
+          ? undefined
+          : (event) => {
+              if (event.target !== event.currentTarget) {
+                return
+              }
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onSelect?.(node.id)
+              }
+            }
+      }
       className={`${sizeClass} ${paddingClass} flex flex-col overflow-hidden rounded-xl border text-left shadow-sm transition ${
         onSelect ? 'cursor-pointer' : ''
       } ${
@@ -119,7 +133,7 @@ export default function NodeCard({
       <h3
         className={`mt-1.5 break-words font-semibold leading-snug text-ink [overflow-wrap:anywhere] ${
           isOverview
-            ? 'line-clamp-2 text-xs'
+            ? 'text-xs'
             : variant === 'center'
               ? 'line-clamp-4 text-sm'
               : 'line-clamp-4 text-[13px]'

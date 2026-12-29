@@ -40,14 +40,27 @@ describe('NodeCard', () => {
     expect(hook).not.toHaveClass('line-clamp-1')
   })
 
-  it('keeps overview cards compact and clamped', () => {
+  it('grows overview cards to show the full title', () => {
     render(<NodeCard node={node} sourceCount={1} variant="overview" />)
 
     const card = screen.getByTestId('mindmap-node-node-1')
-    expect(card).toHaveClass('h-[72px]')
-    expect(screen.getByRole('heading', { name: node.title })).toHaveClass(
-      'line-clamp-2',
+    expect(card).toHaveClass('min-h-[72px]')
+    expect(card).not.toHaveClass('h-[72px]')
+
+    const title = screen.getByRole('heading', { name: node.title })
+    expect(title).not.toHaveClass('line-clamp-2')
+    expect(title).not.toHaveClass('line-clamp-4')
+  })
+
+  it('omits interactive semantics from measurement cards', () => {
+    render(
+      <NodeCard node={node} sourceCount={1} variant="overview" measurement />,
     )
+
+    expect(
+      screen.queryByTestId('mindmap-node-node-1'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('renders LaTeX in titles and hooks', () => {

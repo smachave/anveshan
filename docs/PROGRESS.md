@@ -362,6 +362,17 @@
 - Files changed: `apps/api/app/routers/workspaces.py`, `apps/api/app/services/documents.py`, `apps/api/app/services/jobs.py`, `apps/api/app/services/sarvam.py`, `apps/api/app/worker.py`, `apps/api/tests/fakes.py`, `apps/api/tests/test_sarvam_wrapper.py`, `apps/api/tests/test_delete_document.py` (new), `apps/web/src/api/client.ts`, `apps/web/src/components/SourcesModal.tsx` (new), `apps/web/src/components/SourceUploadSection.tsx` (new), `apps/web/src/components/SourceDocumentList.tsx` (new), `apps/web/src/components/AddSourceModal.tsx` (deleted), `apps/web/src/components/WorkspaceTopBar.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/components/SourcesModal.test.tsx` (new), `apps/web/src/pages/WorkspacePage.test.tsx`, `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/PROGRESS.md`.
 - Next: commit the changes.
 
+### 2026-12-29 — Auto-height whole-map nodes
+
+- Whole-map overview cards now use `min-h-[72px]` instead of a fixed `72px` height, and the title is no longer clamped, so long branch titles wrap and show in full. Focus-mode cards are unchanged.
+- Added `OverviewNodeMeasurer`, which renders off-screen overview cards at the same width, measures their real heights before paint and on resize/font changes, and feeds those heights into `layoutWholeMap`. Dagre now spaces variable-height nodes without overlap, and React Flow nodes use the measured height. The whole-map fit key includes measured heights so the camera refits when card heights change.
+- Measurement cards omit interactive semantics and node test IDs; existing whole-map text assertions now scope to the visible node cards.
+- Decisions: keep the overview width fixed at `184px`; let height grow without a cap; use DOM measurement rather than text-length estimates so wrapping, non-Latin scripts, and KaTeX titles measure accurately.
+- Tests: added measurement and variable-height layout coverage; frontend 114 tests pass (`npm test`); `npm run build` passes.
+- Known issues: overview cards render twice (visible + hidden measurement layer), and a font-load height change can trigger one relayout/refit after first paint.
+- Files changed: `apps/web/src/components/NodeCard.tsx`, `apps/web/src/components/NodeCard.test.tsx`, `apps/web/src/components/OverviewNodeMeasurer.tsx` (new), `apps/web/src/components/WholeMapView.tsx`, `apps/web/src/components/WholeMapView.test.tsx` (new), `apps/web/src/components/wholeMapLayout.ts`, `apps/web/src/components/wholeMapLayout.test.ts`, `apps/web/src/pages/WorkspacePage.test.tsx`, `docs/PROGRESS.md`.
+- Next: visually verify a whole map with very long titles in the browser.
+
 ## How to update this file
 
 At the end of each session, add:

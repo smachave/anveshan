@@ -272,8 +272,16 @@ describe('WorkspacePage', () => {
     expect(await screen.findByTestId('mindmap-node-node-root')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-1')).toBeInTheDocument()
     expect(screen.getByTestId('mindmap-node-node-2')).toBeInTheDocument()
-    expect(screen.getByText('Light Reactions')).toBeInTheDocument()
-    expect(screen.getByText('Calvin Cycle')).toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('mindmap-node-node-1')).getByText(
+        'Light Reactions',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('mindmap-node-node-2')).getByText(
+        'Calvin Cycle',
+      ),
+    ).toBeInTheDocument()
     expect(screen.getByText('0 / 3 explored')).toBeInTheDocument()
   })
 

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { NodeRecord } from '../types'
-import { layoutWholeMap } from './wholeMapLayout'
+import {
+  layoutWholeMap,
+  WHOLE_NODE_MIN_HEIGHT,
+  WHOLE_NODE_WIDTH,
+} from './wholeMapLayout'
 
 function makeNode(
   id: string,
@@ -48,5 +52,48 @@ describe('layoutWholeMap', () => {
     }
     expect(positions.get('a')!.x).toBeGreaterThan(positions.get('root')!.x)
     expect(positions.get('a1')!.x).toBeGreaterThan(positions.get('a')!.x)
+    for (const position of positions.values()) {
+      expect(position.width).toBe(WHOLE_NODE_WIDTH)
+      expect(position.height).toBe(WHOLE_NODE_MIN_HEIGHT)
+    }
+  })
+
+  it('lays out measured heights without overlapping siblings', () => {
+    const nodes = [
+      makeNode('root', 0, null),
+      makeNode('tall', 1, 'root'),
+      makeNode('short', 1, 'root'),
+    ]
+    const heights = new Map([
+      ['tall', 164],
+      ['short', 72],
+    ])
+
+    const positions = layoutWholeMap(nodes, heights)
+    const tall = positions.get('tall')!
+    const short = positions.get('short')!
+
+    expect(tall.height).toBe(164)
+    expect(short.height).toBe(72)
+    const gap = Math.max(
+      short.y - (tall.y + tall.height),
+      tall.y - (short.y + short.height),
+    )
+    expect(gap).toBeGreaterThanOrEqual(24)
+  })
+
+  it('falls back to the minimum height for missing or invalid values', () => {
+    const nodes = [makeNode('root', 0, null), makeNode('a', 1, 'root')]
+
+    const positions = layoutWholeMap(
+      nodes,
+      new Map([
+        ['root', Number.NaN],
+        ['a', 10],
+      ]),
+    )
+
+    expect(positions.get('root')!.height).toBe(WHOLE_NODE_MIN_HEIGHT)
+    expect(positions.get('a')!.height).toBe(WHOLE_NODE_MIN_HEIGHT)
   })
 })

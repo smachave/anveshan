@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -14,9 +14,10 @@ import '@xyflow/react/dist/style.css'
 import type { NodeRecord, SourceRecord } from '../types'
 import FitViewOnChange, { type FitPadding } from './FitViewOnChange'
 import MindMapNode, { type MindMapFlowNode } from './MindMapNode'
+import OverviewNodeMeasurer from './OverviewNodeMeasurer'
 import {
   layoutWholeMap,
-  WHOLE_NODE_HEIGHT,
+  WHOLE_NODE_MIN_HEIGHT,
   WHOLE_NODE_WIDTH,
 } from './wholeMapLayout'
 
@@ -58,9 +59,33 @@ export default function WholeMapView({
   }, [sources])
 
   const newNodeSet = useMemo(() => new Set(newNodeIds), [newNodeIds])
+  const [nodeHeights, setNodeHeights] = useState<
+    ReadonlyMap<string, number>
+  >(() => new Map())
+
+  const handleNodeHeights = useCallback(
+    (next: ReadonlyMap<string, number>) => {
+      setNodeHeights((previous) => {
+        if (previous.size === next.size) {
+          let unchanged = true
+          for (const [nodeId, height] of next) {
+            if (previous.get(nodeId) !== height) {
+              unchanged = false
+              break
+            }
+          }
+          if (unchanged) {
+            return previous
+          }
+        }
+        return new Map(next)
+      })
+    },
+    [],
+  )
 
   const flowNodes = useMemo<MindMapFlowNode[]>(() => {
-    const positions = layoutWholeMap(nodes)
+    const positions = layoutWholeMap(nodes, nodeHeights)
     return nodes.map((node) => {
       const position = positions.get(node.id)
       return {
@@ -78,7 +103,10 @@ export default function WholeMapView({
           onSelect: onSelectNode,
           onExplore: () => {},
         },
-        style: { width: WHOLE_NODE_WIDTH, height: WHOLE_NODE_HEIGHT },
+        style: {
+          width: position?.width ?? WHOLE_NODE_WIDTH,
+          height: position?.height ?? WHOLE_NODE_MIN_HEIGHT,
+        },
         draggable: false,
         selectable: false,
         connectable: false,
@@ -86,6 +114,7 @@ export default function WholeMapView({
     })
   }, [
     nodes,
+    nodeHeights,
     selectedNodeId,
     sourceCounts,
     expandingNodeId,
@@ -121,12 +150,21 @@ export default function WholeMapView({
       })
   }, [nodes, selectedNodeId, expandingNodeId])
 
+  const measuredHeightKey = nodes
+    .map((node) => nodeHeights.get(node.id) ?? WHOLE_NODE_MIN_HEIGHT)
+    .join(',')
+
   return (
     <ReactFlowProvider>
       <div
         className="relative h-full w-full"
         data-testid="whole-map-view"
       >
+        <OverviewNodeMeasurer
+          nodes={nodes}
+          sourceCounts={sourceCounts}
+          onMeasure={handleNodeHeights}
+        />
         <ReactFlow
           nodes={flowNodes}
           edges={flowEdges}
@@ -172,7 +210,11 @@ export default function WholeMapView({
               return data?.node?.depth === 0 ? '#2f5d3a' : '#a8a29e'
             }}
           />
-          <FitViewOnChange fitKey={fitKey} padding={fitPadding} maxZoom={1} />
+          <FitViewOnChange
+            fitKey={`${fitKey}:${measuredHeightKey}`}
+            padding={fitPadding}
+            maxZoom={1}
+          />
         </ReactFlow>
       </div>
     </ReactFlowProvider>

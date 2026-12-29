@@ -2,7 +2,7 @@ import dagre from 'dagre'
 import type { NodeRecord } from '../types'
 
 export const WHOLE_NODE_WIDTH = 184
-export const WHOLE_NODE_HEIGHT = 72
+export const WHOLE_NODE_MIN_HEIGHT = 72
 
 export interface WholeMapPosition {
   x: number
@@ -11,8 +11,20 @@ export interface WholeMapPosition {
   height: number
 }
 
+function getNodeHeight(
+  nodeId: string,
+  heights: ReadonlyMap<string, number>,
+): number {
+  const measured = heights.get(nodeId)
+  if (measured === undefined || !Number.isFinite(measured)) {
+    return WHOLE_NODE_MIN_HEIGHT
+  }
+  return Math.max(WHOLE_NODE_MIN_HEIGHT, measured)
+}
+
 export function layoutWholeMap(
   nodes: NodeRecord[],
+  heights: ReadonlyMap<string, number> = new Map(),
 ): Map<string, WholeMapPosition> {
   const graph = new dagre.graphlib.Graph()
   graph.setDefaultEdgeLabel(() => ({}))
@@ -28,7 +40,7 @@ export function layoutWholeMap(
   for (const node of nodes) {
     graph.setNode(node.id, {
       width: WHOLE_NODE_WIDTH,
-      height: WHOLE_NODE_HEIGHT,
+      height: getNodeHeight(node.id, heights),
     })
   }
   for (const node of nodes) {
@@ -41,11 +53,12 @@ export function layoutWholeMap(
   const positions = new Map<string, WholeMapPosition>()
   for (const node of nodes) {
     const position = graph.node(node.id)
+    const height = getNodeHeight(node.id, heights)
     positions.set(node.id, {
       x: (position?.x ?? 0) - WHOLE_NODE_WIDTH / 2,
-      y: (position?.y ?? 0) - WHOLE_NODE_HEIGHT / 2,
+      y: (position?.y ?? 0) - height / 2,
       width: WHOLE_NODE_WIDTH,
-      height: WHOLE_NODE_HEIGHT,
+      height,
     })
   }
   return positions
